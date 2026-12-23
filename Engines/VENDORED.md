@@ -6,11 +6,11 @@ then run `tools/sync_engines.sh` and update this table.
 
 | Folder | Repository | Commit | Files |
 | --- | --- | --- | --- |
-| `good-idea/` | KallumS/Good-Idea | 12da1b0 | gi_theory.lua, gi_idea.lua |
-| `midi-catalogue/` | KallumS/Midi-Catalogue | 23fdf1f | mc_theory.lua, mc_orchestra.lua, mc_catalogue.lua |
-| `midi-suggester/` | KallumS/Midi-Suggester | c71d570 | ms_theory.lua, ms_read.lua, ms_harmony.lua, ms_melody.lua |
-| `midi-variator/` | KallumS/Midi-Variator | 6b5df24 | mv_theory.lua, mv_vary.lua |
-| `starting-blocks/` | KallumS/Starting-Blocks-Notation | b33f3b1 | sb_engine.lua |
+| `good-idea/` | KallumS/Good-Idea | 9d190d1 | gi_theory.lua, gi_idea.lua |
+| `midi-catalogue/` | KallumS/Midi-Catalogue | 950ec3f | mc_theory.lua, mc_orchestra.lua, mc_catalogue.lua |
+| `midi-suggester/` | KallumS/Midi-Suggester | 7514bb4 | ms_theory.lua, ms_read.lua, ms_harmony.lua, ms_melody.lua |
+| `midi-variator/` | KallumS/Midi-Variator | 4ebc0ae | mv_theory.lua, mv_vary.lua |
+| `starting-blocks/` | KallumS/Starting-Blocks-Notation | 967a48f | sb_engine.lua |
 
 Also vendored: `Source/Core/ScaleModel.h` from KallumS/ScaleView at `084120c`
 (unchanged) - the plugin's port of ScaleView Pro's engine at
@@ -19,6 +19,10 @@ back out as a dictionary: its decision 0011, reversed), diffed against Pro
 itself,
 Lua 5.4.7 in `ThirdParty/lua` (without lua.c, luac.c and the test files), and
 Bravura in `Resources/Fonts`.
+
+**23 December 2026:** all five brought up to date from their `main` with
+`tools/sync_engines.sh`. Only `gi_idea.lua` and `sb_engine.lua` had changed: a
+variable written and never read, and a function never called, taken out.
 
 **8 November 2026:** `ScaleModel.h`, `ms_theory.lua` and `mv_theory.lua` are
 synced from Noterator `13656e5` - ScaleView Pro's reader with the Blocks
