@@ -123,107 +123,115 @@ end
 -- Cutting a progression into chords
 ------------------------------------------------------------------------------
 
-local function pcSig(pitches)
-  local seen, list = {}, {}
-  for _, p in ipairs(pitches) do
-    if not seen[p % 12] then seen[p % 12] = true; list[#list + 1] = p % 12 end
-  end
-  table.sort(list)
-  return table.concat(list, ","), #list
-end
-
-local function lowest(pitches)
-  local lo
-  for _, p in ipairs(pitches) do if not lo or p < lo then lo = p end end
-  return lo
-end
-
--- Arpeggios strike one note at a time, so there are no events to cut at.
--- They are cut by the bar instead, and a bar holding more than four pitch
--- classes is tried in halves in case the harmony changed in the middle.
-local function byBar(notes, barBeats, finish)
-  local segs = {}
-  local function collect(a, b)
-    local ps = {}
-    for _, n in ipairs(notes) do
-      if n.start >= a - 1e-9 and n.start < b - 1e-9 then ps[#ps + 1] = n.pitch end
-    end
-    return ps
-  end
-  local bars = math.ceil(finish / barBeats - 1e-9)
-  for bar = 0, bars - 1 do
-    local a, b = bar * barBeats, (bar + 1) * barBeats
-    local ps = collect(a, b)
-    local _, count = pcSig(ps)
-    local mid = a + barBeats / 2
-    local left, right = collect(a, mid), collect(mid, b)
-    local _, cl = pcSig(left)
-    local _, cr = pcSig(right)
-    if count > 4 and cl >= 3 and cr >= 3 then
-      segs[#segs + 1] = { start = a, len = mid - a, pitches = left }
-      segs[#segs + 1] = { start = mid, len = b - mid, pitches = right }
-    elseif #ps > 0 then
-      segs[#segs + 1] = { start = a, len = b - a, pitches = ps }
-    end
-  end
-  return segs
-end
-
---[[  Each chord is struck: an event of two or more notes starts one, and it
-      lasts until the next one starts. Single notes in between - a bass
-      walking, a note of melody on top - are left out of the name. ]]
-local function byEvent(notes, finish)
-  local strikes = {}
-  for _, ev in ipairs(M.events(notes)) do
-    if #ev.notes >= 2 then strikes[#strikes + 1] = ev end
-  end
-  if #strikes == 0 then return nil end
-  local segs = {}
-  for i, ev in ipairs(strikes) do
-    local stop = strikes[i + 1] and strikes[i + 1].start or finish
-    local ps = {}
-    for _, n in ipairs(ev.notes) do ps[#ps + 1] = n.pitch end
-    segs[#segs + 1] = { start = ev.start, len = stop - ev.start, pitches = ps }
-  end
-  return segs
-end
-
 --[[  The chords, each { start, len, pitches, pcs (a set), bass (a pitch),
       name, root (pitch class, or nil where the notes are only an interval) }.
-      The same chord struck again straight after itself - a strummed rhythm
-      - is one chord held, not several. ]]
+      Where they change is `T.findChords`'s to say: struck, strummed or
+      broken, with a tune on top or a bass walking under them, it is the
+      chord that explains the stretch. Its pitches are the chord's own notes
+      as they are played, lowest of each, and any other note that sounds
+      through most of it. Its lowest is what is lowest for most of it, or else what
+      it starts on: a walking bass comes from there. ]]
 function M.chordSegments(notes, key, T, barBeats)
-  local finish = M.finish(notes)
-  local segs = byEvent(notes, finish) or byBar(notes, barBeats, finish)
-
-  local merged = {}
-  for _, s in ipairs(segs) do
-    local prev = merged[#merged]
-    local sig = pcSig(s.pitches)
-    local bass = lowest(s.pitches) % 12
-    if prev and prev.sig == sig and prev.bassPc == bass then
-      prev.len = s.start + s.len - prev.start
-    else
-      s.sig, s.bassPc = sig, bass
-      merged[#merged + 1] = s
+  local segs = {}
+  local found, _, told = T.findChords(notes, barBeats)
+  for _, c in ipairs(found) do
+    local member, low, much, bass, sounding, first = {}, {}, {}, {}, 0, nil
+    for _, iv in ipairs(c.kind) do member[(c.root + iv) % 12] = true end
+    local here = {}
+    for _, n in ipairs(notes) do
+      local len = math.min(c.stop, n.start + n.len) - math.max(c.start, n.start)
+      if len > 0 then
+        local pc = n.pitch % 12
+        here[#here + 1] = n
+        low[pc] = math.min(low[pc] or 200, n.pitch)
+        much[pc] = (much[pc] or 0) + len * told[n]
+      end
+    end
+    -- Beat by beat: whether anything sounds, and what is lowest.
+    for t = c.start, c.stop - 1e-9 do
+      local lowest
+      for _, n in ipairs(here) do
+        if n.start < t + 1 - 1e-6 and n.start + n.len > t + 1e-6 then
+          if not lowest or n.pitch < lowest then lowest = n.pitch end
+        end
+      end
+      if lowest then
+        sounding = sounding + 1
+        first = first or lowest % 12
+        bass[lowest % 12] = (bass[lowest % 12] or 0) + 1
+      end
+    end
+    local pitches, under, most = {}, nil, 0
+    for pc = 0, 11 do
+      if (bass[pc] or 0) > most and member[pc] then under, most = pc, bass[pc] end
+    end
+    if most * 2 <= sounding then under = member[first] and first or nil end
+    for pc = 0, 11 do
+      if low[pc] and (member[pc] or much[pc] >= 0.6 * sounding) then
+        local p = low[pc]
+        if under and pc ~= under then while p < low[under] do p = p + 12 end end
+        pitches[#pitches + 1] = p
+      end
+    end
+    table.sort(pitches)
+    if #pitches > 0 then
+      segs[#segs + 1] = { start = c.start, len = c.stop - c.start, pitches = pitches, found = c.root, kind = c.kind }
     end
   end
-
-  for _, s in ipairs(merged) do
-    s.pcs = {}
-    for _, p in ipairs(s.pitches) do s.pcs[p % 12] = true end
-    s.bass = lowest(s.pitches)
-    s.sig, s.bassPc = nil, nil
+  if #segs == 0 then
+    local all = {}
+    for i, n in ipairs(notes) do all[i] = n.pitch end
+    table.sort(all)
+    segs[1] = { start = 0, len = M.finish(notes), pitches = all }
   end
-  M.nameSegments(merged, key, T)
-  return merged
+  -- Through a rest the chord before is still the harmony; the last lasts to the end.
+  for i, s in ipairs(segs) do
+    s.len = (segs[i + 1] and segs[i + 1].start or math.max(s.start + s.len, M.finish(notes))) - s.start
+    s.pcs, s.bass = {}, s.pitches[1]
+    for _, p in ipairs(s.pitches) do s.pcs[p % 12] = true end
+  end
+  M.nameSegments(segs, key, T)
+  return segs
+end
+
+--[[  A chord's name from the pitches that make it, by ScaleView Pro's reader.
+      A seventh whose third nobody plays is still that seventh: the finder
+      says which. And the finder's root is kept where the very same notes
+      have two names - except C E G A over C, which is a C6 and not an A
+      minor seventh turned over. ]]
+function M.nameFound(s, key, T)
+  local name, root = T.nameChord(s.pitches, key)
+  if not s.kind or not name then return name, root end
+  if #s.kind > 3 and name:find("(no3)", 1, true) then
+    local more = {}
+    for i, p in ipairs(s.pitches) do more[i] = p end
+    for _, iv in ipairs(s.kind) do
+      local pc = (s.found + iv) % 12
+      if (iv == 3 or iv == 4) and not s.pcs[pc] then more[#more + 1] = s.bass + (pc - s.bass) % 12 end
+    end
+    table.sort(more)
+    name, root = T.nameChord(more, key)
+  end
+  local plain, count, same = {}, 0, true
+  for i, iv in ipairs(s.kind) do
+    plain[i] = 48 + s.found + iv
+    if not s.pcs[(s.found + iv) % 12] then same = false end
+  end
+  for _ in pairs(s.pcs) do count = count + 1 end
+  if root == s.found or not same or count ~= #s.kind then return name, root end
+  if #s.kind == 4 and s.kind[2] == 3 and s.kind[3] == 7 and s.kind[4] == 10
+     and s.bass % 12 == (s.found + 3) % 12 then return name, root end
+  local rooted, r = T.nameChord(plain, key)
+  if not r then return name, root end
+  if s.bass % 12 ~= s.found then rooted = rooted .. "/" .. T.chordNoteName(key, s.bass % 12) end
+  return rooted, r
 end
 
 -- Naming depends on the key only for spelling and for settling a genuine
 -- draw, so a change of key re-names without re-cutting.
 function M.nameSegments(segs, key, T)
   for _, s in ipairs(segs) do
-    s.name, s.root = T.nameChord(s.pitches, key)
+    s.name, s.root = M.nameFound(s, key, T)
   end
 end
 
@@ -252,17 +260,17 @@ function M.analyse(notes, barBeats, T, kind)
     r.line = M.melodyLine(notes)
     r.firstPc = r.line[1].pitch % 12
     r.lastPc = r.line[#r.line].pitch % 12
-    r.keys = T.detectKey(r.line, r.firstPc, r.lastPc)
+    r.keys = T.detectKey(r.line, r.firstPc, r.lastPc, barBeats)
   else
     -- The key comes first because spelling a chord needs one; the chords
     -- are then cut, and their basses settle a relative major against its
     -- minor the way a melody's last note does.
-    local guess = T.detectKey(notes)[1]
+    local guess = T.detectKey(notes, nil, nil, barBeats)[1]
     local provisional = T.key(guess.root, guess.scale)
     local segs = M.chordSegments(notes, provisional, T, barBeats)
     r.firstPc = segs[1].bass % 12
     r.lastPc = segs[#segs].bass % 12
-    r.keys = T.detectKey(notes, r.firstPc, r.lastPc)
+    r.keys = T.detectKey(notes, r.firstPc, r.lastPc, barBeats)
     r.chords = segs
     M.nameSegments(segs, T.key(r.keys[1].root, r.keys[1].scale), T)
   end

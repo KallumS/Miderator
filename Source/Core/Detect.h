@@ -3,10 +3,8 @@
 
     Chord names are ScaleView's (`scaleview::chordName`, unchanged): this file
     only decides *where* one chord stops and the next starts, and which notes
-    belong to it. Key finding is Midi Suggester's `detectKey`, ported - the
-    Krumhansl-Kessler profiles, the penalty for time spent outside the scale,
-    the bonus for time spent on the tonic triad and the nudge from the first
-    and last bass note - with its weights as they stand there.
+    belong to it. Both that and the key are Kalibre's finder, ChordFinder
+    (0059), fed with each beat's notes.
 */
 
 #pragma once
@@ -50,11 +48,13 @@ struct TimedPitch
 std::vector<TimedPitch> collectPitches (const Score& score, Tick from, Tick to,
                                         const std::vector<uint32_t>& onlyParts = {});
 
-// Midi Suggester's ranking, best first. firstPc and lastPc may be -1.
+// Every key, best first. What the music starts and ends on is counted by the
+// finder itself: firstPc and lastPc aren't used.
 std::vector<KeyCandidate> rankKeys (const std::vector<TimedPitch>& notes, int firstPc, int lastPc);
 
-// The chords along the score, cut at the beat at the finest and merged where
-// the harmony has not moved. The key decides spelling only.
+// The chords along the score, cut at the beat at the finest: the whole of it at
+// once, in the way that explains best what's heard. The key written decides
+// spelling only.
 std::vector<ChordSpan> detectChords (const Score& score, Tick from, Tick to,
                                      const std::vector<uint32_t>& onlyParts = {});
 
