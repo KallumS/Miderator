@@ -1,12 +1,15 @@
 #include "Detect.h"
 
+#include "ChordFinder.h"
 #include "Instruments.h"
 #include "ScaleModel.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <utility>
 
 namespace nt
 {
@@ -33,21 +36,88 @@ std::vector<TimedPitch> collectPitches (const Score& score, Tick from, Tick to,
 }
 
 //==============================================================================
-// Keys - Midi Suggester's ms_theory.detectKey, ported with its weights.
+// Each beat's notes, for ChordFinder: Kalibre's (its Harmony.cpp).
 
 namespace
 {
-constexpr std::array<double, 12> majorProfile { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
-constexpr std::array<double, 12> minorProfile { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+size_t pcIndex (int pc) { return static_cast<size_t> (((pc % 12) + 12) % 12); }
 
+struct Beat { Tick a, b; int inBar, ofBar; };
+
+// How much each note tells of the harmony. The tune tells least: the highest thing sounding,
+// struck by itself or well above what's struck with it. A short note off the beat tells more
+// than its length: that's where a broken chord's other notes are, a strum's and a comp's.
+std::vector<double> says (const std::vector<TimedPitch>& notes)
+{
+    constexpr Tick together = PPQ / 16;
+    constexpr double offBeat = 2.6;
+    std::vector<double> out (notes.size(), 1.0);
+    Tick longest = 0;
+    for (auto& n : notes) longest = std::max (longest, n.length);
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        const auto& n = notes[i];
+        if (n.length < PPQ * 3 / 5 && (n.start + PPQ / 16) % PPQ > PPQ / 5) out[i] = offBeat;
+        if (n.pitch < 60) continue;
+        const Tick end = n.start + n.length;
+        Tick covered = 0;
+        bool under = false, ofChord = false;
+        int with = 0;
+        const auto look = [&] (const TimedPitch& o)
+        {
+            const Tick shared = std::min (end, o.start + o.length) - std::max (n.start, o.start);
+            if (shared <= PPQ / 50) return;
+            if (o.pitch > n.pitch) { covered += shared; return; }
+            under = true;
+            const int apart = n.pitch - o.pitch;
+            if (std::abs (o.start - n.start) >= together) return;
+            // Close above another, or the top of a chord of three or more struck and let go together.
+            if (apart <= 3 || (apart <= 16 && std::abs (o.start + o.length - end) < together && ++with >= 2)) ofChord = true;
+        };
+        for (size_t j = i + 1; j < notes.size() && notes[j].start < end; ++j) look (notes[j]);
+        for (size_t j = i; j-- > 0 && notes[j].start + longest > n.start;) look (notes[j]);
+        if (under && ! ofChord && covered * 5 < n.length) out[i] *= 0.15;
+    }
+    return out;
+}
+
+std::vector<double> asLong (std::vector<double> tells)
+{
+    for (auto& t : tells) t = std::min (1.0, t);
+    return tells;
+}
+
+void add (std::vector<BeatHeard>& heard, const std::vector<Beat>& beats, const std::vector<TimedPitch>& notes, const std::vector<double>& tells)
+{
+    // Which beat a note is in: they're in order.
+    const auto firstAt = [&] (Tick t) { return (size_t) (std::partition_point (beats.begin(), beats.end(), [t] (const Beat& b) { return b.b <= t; }) - beats.begin()); };
+    std::vector<int> lowest (beats.size(), 200);
+    const auto each = [&] (const TimedPitch& n, auto&& f)
+    {
+        for (size_t b = firstAt (n.start); b < beats.size() && beats[b].a < n.start + n.length; ++b)
+            f (b, (double) (std::min (beats[b].b, n.start + n.length) - std::max (beats[b].a, n.start)) / (double) (beats[b].b - beats[b].a));
+    };
+    for (auto& n : notes) each (n, [&] (size_t b, double much) { if (much > 0.1) lowest[b] = std::min (lowest[b], n.pitch); });
+    for (size_t i = 0; i < notes.size(); ++i)
+        each (notes[i], [&] (size_t b, double much)
+        {
+            const double w = much * tells[i];
+            heard[b].notes[pcIndex (notes[i].pitch)] += w;
+            if (notes[i].pitch < 60 && notes[i].pitch < lowest[b] + 3) heard[b].low[pcIndex (notes[i].pitch)] += w;
+        });
+}
+
+} // namespace
+
+//==============================================================================
+// Keys: ChordFinder's, from the notes and the chords they make.
+
+namespace
+{
 // How a key on each pitch class is conventionally written.
 const std::array<const char*, 12> majorRoot { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 const std::array<const char*, 12> minorRoot { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B" };
 
-constexpr double keyOutside = 1.0;
-constexpr double keyTriad = 0.6;
-constexpr double keyEndBonus = 0.2;
-constexpr double keyStartBonus = 0.05;
 // Noterator's own: the written key settles a near tie (detectKeys).
 constexpr double signatureBonus = 0.12;
 
@@ -58,66 +128,33 @@ int rootIndexOf (const char* name)
     return 0;
 }
 
-double correlate (const std::array<double, 12>& xs, const std::array<double, 12>& ys)
-{
-    double mx = 0, my = 0;
-    for (size_t i = 0; i < 12; ++i) { mx += xs[i]; my += ys[i]; }
-    mx /= 12; my /= 12;
-    double sxy = 0, sxx = 0, syy = 0;
-    for (size_t i = 0; i < 12; ++i)
-    {
-        const double dx = xs[i] - mx, dy = ys[i] - my;
-        sxy += dx * dy; sxx += dx * dx; syy += dy * dy;
-    }
-    if (sxx == 0 || syy == 0) return 0;
-    return sxy / std::sqrt (sxx * syy);
-}
-
-size_t pcIndex (int pc) { return static_cast<size_t> (((pc % 12) + 12) % 12); }
 } // namespace
 
-std::vector<KeyCandidate> rankKeys (const std::vector<TimedPitch>& notes, int firstPc, int lastPc)
+// What the music starts and ends on, ChordFinder counts itself.
+std::vector<KeyCandidate> rankKeys (const std::vector<TimedPitch>& notes, int /*firstPc*/, int /*lastPc*/)
 {
-    std::array<double, 12> hist {};
-    double total = 0;
-    for (const auto& n : notes)
-    {
-        // A very short note still counts for something: a run of sixteenths
-        // is as much a statement of the key as one long note.
-        const double w = std::max (static_cast<double> (n.length) / PPQ, 0.25);
-        hist[pcIndex (n.pitch)] += w;
-        total += w;
-    }
-    if (total <= 0) total = 1;
-    auto at = [&hist] (int pc) { return hist[pcIndex (pc)]; };
-
     std::vector<KeyCandidate> ranked;
-    for (int tonic = 0; tonic < 12; ++tonic)
+    if (notes.empty()) return ranked;
+    Tick first = std::numeric_limits<Tick>::max(), last = 0;
+    for (const auto& n : notes) { first = std::min (first, n.start); last = std::max (last, n.start + n.length); }
+    first -= first % (PPQ * 4);
+    std::vector<Beat> beats;
+    for (Tick t = first; t < last; t += PPQ) beats.push_back ({ t, t + PPQ, static_cast<int> (((t - first) / PPQ) % 4), 4 });
+    std::vector<BeatHeard> heard (beats.size());
+    for (size_t b = 0; b < beats.size(); ++b) heard[b].beatInBar = beats[b].inBar;
+    auto inOrder = notes;
+    std::sort (inOrder.begin(), inOrder.end(), [] (const TimedPitch& a, const TimedPitch& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
+    auto forKey = heard;
+    const auto tells = says (inOrder);
+    add (heard, beats, inOrder, tells);
+    add (forKey, beats, inOrder, asLong (tells));
+    for (const auto& k : findKeys (forKey, findChords (heard)))
     {
-        for (int mode = 0; mode < 2; ++mode)
-        {
-            const auto& profile = mode == 0 ? majorProfile : minorProfile;
-            std::array<double, 12> rotated {};
-            for (int i = 0; i < 12; ++i) rotated[static_cast<size_t> (i)] = profile[pcIndex (i - tonic)];
-            double score = correlate (hist, rotated);
-
-            std::array<bool, 12> inScale {};
-            for (int iv : scaleview::scales[static_cast<size_t> (mode)].intervals) inScale[pcIndex (tonic + iv)] = true;
-            if (mode == 1) inScale[pcIndex (tonic + 11)] = true;   // the harmonic minor's leading tone
-            double outside = 0;
-            for (int pc = 0; pc < 12; ++pc) if (! inScale[static_cast<size_t> (pc)]) outside += at (pc);
-            const int third = mode == 0 ? 4 : 3;
-            const double triad = at (tonic) + at (tonic + third) + at (tonic + 7);
-            score = score - keyOutside * outside / total + keyTriad * triad / total;
-            if (lastPc == tonic) score += keyEndBonus;
-            if (firstPc == tonic) score += keyStartBonus;
-
-            KeyCandidate c;
-            c.root = rootIndexOf ((mode == 0 ? majorRoot : minorRoot)[static_cast<size_t> (tonic)]);
-            c.scale = mode;
-            c.score = score;
-            ranked.push_back (c);
-        }
+        KeyCandidate c;
+        c.root = rootIndexOf ((k.minor ? minorRoot : majorRoot)[static_cast<size_t> (k.tonic)]);
+        c.scale = k.minor ? 1 : 0;
+        c.score = k.score;
+        ranked.push_back (c);
     }
     std::stable_sort (ranked.begin(), ranked.end(), [] (const KeyCandidate& a, const KeyCandidate& b)
     {
@@ -231,69 +268,25 @@ std::vector<KeySpan> detectKeys (const Score& score, bool leanOnSignature)
 
 namespace
 {
-struct Template { int root; int quality; };
-
-// Interval sets the harmony is matched against. Order matters for ties: the
-// plainer chord wins.
-const std::vector<std::vector<int>> qualities {
-    { 0, 4, 7 }, { 0, 3, 7 }, { 0, 4, 7, 10 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 },
-    { 0, 3, 6 }, { 0, 3, 6, 10 }, { 0, 3, 6, 9 }, { 0, 4, 8 }, { 0, 5, 7 }, { 0, 2, 7 },
-};
-
-struct Weights
+// A chord's name from the pitches that make it. The finder's root is kept where the same notes have two names (C6, Am7).
+std::string nameOf (const std::vector<int>& pitches, int root, const std::vector<int>& chord, int keyRoot, int keyScale)
 {
-    std::array<double, 12> w {};
-    int bass = -1;          // lowest pitch sounding
-    double total = 0;
-};
-
-Weights weigh (const std::vector<TimedPitch>& notes, Tick from, Tick to)
-{
-    Weights out;
-    int lowest = 200;
-    for (const auto& n : notes)
-    {
-        const Tick a = std::max (from, n.start), b = std::min (to, n.start + n.length);
-        if (b <= a) continue;
-        const double w = static_cast<double> (b - a) / static_cast<double> (to - from);
-        out.w[pcIndex (n.pitch)] += w;
-        out.total += w;
-        if (n.pitch < lowest) lowest = n.pitch;
-    }
-    out.bass = lowest < 200 ? lowest : -1;
-    return out;
-}
-
-// How well a chord explains the weights: what it covers, less what it leaves
-// out, less a little for each of its own notes that is missing.
-double fit (const Weights& w, Template t, double* covered = nullptr)
-{
-    double in = 0, out = 0;
-    std::array<bool, 12> member {};
-    for (int iv : qualities[static_cast<size_t> (t.quality)]) member[pcIndex (t.root + iv)] = true;
-    int missing = 0;
-    for (size_t pc = 0; pc < 12; ++pc)
-    {
-        if (member[pc]) { in += w.w[pc]; if (w.w[pc] <= 0) ++missing; }
-        else out += w.w[pc];
-    }
-    if (covered) *covered = in;
-    double score = in - out - 0.35 * missing;
-    if (w.bass >= 0 && pcIndex (w.bass) == pcIndex (t.root)) score += 0.15;
-    return score;
-}
-
-Template best (const Weights& w)
-{
-    Template winner { 0, 0 };
-    double top = -1e9;
-    for (int q = 0; q < static_cast<int> (qualities.size()); ++q)
-        for (int r = 0; r < 12; ++r)
-        {
-            const double s = fit (w, { r, q });
-            if (s > top + 1e-9) { top = s; winner = { r, q }; }
-        }
-    return winner;
+    const auto asPlayed = nameSounding (pitches, keyRoot, keyScale);
+    std::vector<int> plain;
+    for (int iv : chord) plain.push_back (48 + root + iv);
+    const auto rooted = nameSounding (plain, keyRoot, keyScale);
+    const auto letterOf = [] (const std::string& n) { size_t e = n.empty() ? 0 : 1; while (e < n.size() && (n[e] == '#' || n[e] == 'b')) ++e; return n.substr (0, e); };
+    if (asPlayed.empty() || rooted.empty() || letterOf (asPlayed) == letterOf (rooted)) return asPlayed;
+    // Only for the very same notes: more of them is another chord, and named as it's played.
+    std::array<bool, 12> a {}, b {};
+    for (int x : pitches) a[pcIndex (x)] = true;
+    for (int x : plain) b[pcIndex (x)] = true;
+    if (a != b) return asPlayed;
+    const int bass = *std::min_element (pitches.begin(), pitches.end());
+    // C E G A over C is a C6, not an A minor seventh turned over.
+    if (chord == std::vector<int> { 0, 3, 7, 10 } && pcIndex (bass) == pcIndex (root + 3)) return asPlayed;
+    return pcIndex (bass) == pcIndex (root) ? rooted
+         : rooted + "/" + scaleview::chordNoteName (static_cast<int> (pcIndex (bass)), scaleview::buildKey (keyRoot, keyScale));
 }
 } // namespace
 
@@ -345,102 +338,103 @@ std::vector<ChordSpan> detectChords (const Score& score, Tick from, Tick to,
     const auto notes = collectPitches (score, from, to, onlyParts);
     if (notes.empty()) return out;
 
-    // The beats, as [start, end) spans.
-    std::vector<std::pair<Tick, Tick>> beats;
+    std::vector<Beat> beats;
     for (int bar = score.barAt (from); bar < score.bars && score.barStart (bar) < to; ++bar)
     {
         const auto& m = score.meterAtBar (bar);
-        const Tick start = score.barStart (bar), len = m.barTicks(), beat = m.beatTicks();
-        for (Tick t = start; t < start + len; t += beat)
-            if (t + beat > from && t < to) beats.emplace_back (std::max (t, from), std::min (t + beat, to));
+        const Tick start = score.barStart (bar), beat = m.beatTicks();
+        const int count = static_cast<int> (m.barTicks() / beat);
+        for (int i = 0; i < count; ++i)
+            if (const Tick t = start + i * beat; t + beat > from && t < to) beats.push_back ({ std::max (t, from), std::min (t + beat, to), i, count });
     }
+    if (beats.empty()) return out;
+    std::vector<BeatHeard> heard (beats.size());
+    for (size_t b = 0; b < beats.size(); ++b) { heard[b].beatInBar = beats[b].inBar; heard[b].beatsInBar = beats[b].ofBar; }
+    const auto tells = says (notes);
+    add (heard, beats, notes, tells);
 
-    // Each beat starts a segment; a beat joins the segment before it while
-    // the best chord for the two together is still the one the segment had.
-    struct Seg { Tick a, b; Template t; bool empty; };
-    std::vector<Seg> segs;
-    for (const auto& [a, b] : beats)
+    for (const auto& f : findChords (heard))
     {
-        const auto w = weigh (notes, a, b);
-        if (w.total <= 0)
-        {
-            if (! segs.empty() && ! segs.back().empty) segs.back().b = b;   // a rest holds the chord
-            else segs.push_back ({ a, b, { 0, 0 }, true });
-            continue;
-        }
-        const auto t = best (w);
-        if (! segs.empty() && ! segs.back().empty)
-        {
-            auto& s = segs.back();
-            const auto joined = best (weigh (notes, s.a, b));
-            if (joined.root == s.t.root && joined.quality == s.t.quality
-                && (t.root == s.t.root || fit (w, s.t) >= fit (w, t) - 0.25))
-            {
-                s.b = b;
-                continue;
-            }
-        }
-        segs.push_back ({ a, b, t, false });
-    }
-
-    for (const auto& s : segs)
-    {
-        if (s.empty) continue;
-        const auto w = weigh (notes, s.a, s.b);
-        // The notes named: every pitch class that sounds through at least a
-        // fifth of the segment, plus anything belonging to the chord itself.
+        const auto& chord = qualities()[static_cast<size_t> (f.quality)].notes;
         std::array<bool, 12> member {};
-        for (int iv : qualities[static_cast<size_t> (s.t.quality)]) member[pcIndex (s.t.root + iv)] = true;
-        std::map<int, int> lowestOf;   // pitch class -> lowest pitch
-        for (const auto& n : notes)
-        {
-            if (n.start + n.length <= s.a || n.start >= s.b) continue;
-            const size_t pc = pcIndex (n.pitch);
-            if (! member[pc] && w.w[pc] < 0.2) continue;
-            auto it = lowestOf.find (static_cast<int> (pc));
-            if (it == lowestOf.end() || n.pitch < it->second) lowestOf[static_cast<int> (pc)] = n.pitch;
-        }
-        // A single line is not harmony: two notes one after the other in a
-        // tune are a step, not a chord. A segment is named where notes sound
-        // together, or where it outlines three pitch classes (an arpeggio).
-        int together = 0, most = 0;
-        {
-            std::vector<std::pair<Tick, int>> edges;
-            for (const auto& n : notes)
-            {
-                const Tick a = std::max (s.a, n.start), b = std::min (s.b, n.start + n.length);
-                if (b > a) { edges.push_back ({ a, 1 }); edges.push_back ({ b, -1 }); }
-            }
-            std::sort (edges.begin(), edges.end(), [] (const auto& x, const auto& y) { return x.first != y.first ? x.first < y.first : x.second < y.second; });
-            for (const auto& [t, d] : edges) { together += d; most = std::max (most, together); }
-        }
+        for (int iv : chord) member[pcIndex (f.root + iv)] = true;
         ChordSpan span;
-        span.start = s.a;
-        span.end = s.b;
-        for (const auto& [pc, p] : lowestOf) span.pitches.push_back (p);
-        // The bass is the lowest note sounding at all, kept even when it
-        // passes, so an inversion reads as one.
-        if (w.bass >= 0 && std::find (span.pitches.begin(), span.pitches.end(), w.bass) == span.pitches.end())
+        span.start = beats[static_cast<size_t> (f.from)].a;
+        span.end = beats[static_cast<size_t> (f.to) - 1].b;
+
+        // The notes that make it: the chord's own, and others that sound through most of it.
+        std::array<double, 12> much {}, low {};
+        for (int b = f.from; b < f.to; ++b)
+            for (size_t pc = 0; pc < 12; ++pc) low[pc] += heard[static_cast<size_t> (b)].low[pc];
+        const double beat = static_cast<double> (std::max<Tick> (1, beats[static_cast<size_t> (f.from)].b - beats[static_cast<size_t> (f.from)].a));
+        std::array<int, 12> lowestOf;
+        lowestOf.fill (200);
+        double sounding = 0;
+        int together = 0, most = 0;
+        std::vector<std::pair<Tick, int>> edges;
+        for (size_t i = 0; i < notes.size() && notes[i].start < span.end; ++i)
         {
-            const int bassPc = w.bass % 12;
-            span.pitches.erase (std::remove_if (span.pitches.begin(), span.pitches.end(),
-                                                [bassPc] (int p) { return p % 12 == bassPc; }),
-                                span.pitches.end());
-            span.pitches.push_back (w.bass);
+            const auto& n = notes[i];
+            const Tick a = std::max (span.start, n.start), b = std::min (span.end, n.start + n.length);
+            if (b <= a) continue;
+            lowestOf[pcIndex (n.pitch)] = std::min (lowestOf[pcIndex (n.pitch)], n.pitch);
+            much[pcIndex (n.pitch)] += static_cast<double> (b - a) / beat * std::min (1.0, tells[i]);
+            edges.push_back ({ a, 1 });
+            edges.push_back ({ b, -1 });
         }
-        std::sort (span.pitches.begin(), span.pitches.end());
-        const auto& k = score.keyAtBar (score.barAt (s.a));
-        bool outlined = span.pitches.size() >= 3;
-        for (int p : span.pitches) outlined = outlined && member[pcIndex (p)];
-        const bool harmony = most >= 2 || outlined;
-        span.name = (harmony && span.pitches.size() >= 2) ? nameSounding (span.pitches, k.root, k.scale) : std::string {};
-        if (! out.empty() && out.back().name == span.name && out.back().end == span.start)
+        std::sort (edges.begin(), edges.end());   // one ending where another starts isn't with it
+        Tick since = span.start;
+        for (const auto& e : edges)
         {
-            out.back().end = span.end;
-            continue;
+            if (together > 0) sounding += static_cast<double> (e.first - since);
+            since = e.first;
+            together += e.second;
+            most = std::max (most, together);
+        }
+        const double beatsSounding = sounding / beat;
+        for (size_t pc = 0; pc < 12; ++pc)
+            if (lowestOf[pc] < 200 && (member[pc] || much[pc] >= 0.6 * beatsSounding)) span.pitches.push_back (lowestOf[pc]);
+        std::sort (span.pitches.begin(), span.pitches.end());
+
+        const auto& k = score.keyAtBar (score.barAt (span.start));
+        // Named from these: what sounds is kept as it's played, for hearing it again.
+        auto named = span.pitches;
+        // A seventh whose third nobody plays is still that seventh here: the key says which.
+        if (chord.size() > 3 && nameSounding (named, k.root, k.scale).find ("(no3)") != std::string::npos)
+            for (int iv : chord)
+                if ((iv == 3 || iv == 4) && lowestOf[pcIndex (f.root + iv)] == 200) named.push_back (60 + static_cast<int> (pcIndex (f.root + iv)));
+        // The bass: what's lowest for most of it, when that's one of them; else what it starts on (a walking bass comes from there).
+        size_t bass = static_cast<size_t> (std::max_element (low.begin(), low.end()) - low.begin());
+        double lowAll = 0;
+        for (double x : low) lowAll += x;
+        bool plain = lowAll > 0 && member[bass] && low[bass] > lowAll * 0.5;
+        if (! plain && lowAll > 0)
+        {
+            const auto& first = heard[static_cast<size_t> (f.from)].low;
+            bass = static_cast<size_t> (std::max_element (first.begin(), first.end()) - first.begin());
+            plain = first[bass] > 0 && member[bass];
+        }
+        if (plain)
+        {
+            for (auto& x : named) while (pcIndex (x) != bass && x < 36 + static_cast<int> (bass) + 12) x += 12;
+            for (auto& x : named) if (pcIndex (x) == bass) x = 36 + static_cast<int> (bass);
+        }
+        std::sort (named.begin(), named.end());
+
+        // One note at a time is a tune, unless it plays the chord's own notes and nothing else.
+        bool outlined = span.pitches.size() >= 3;
+        for (size_t pc = 0; pc < 12; ++pc) outlined = outlined && (member[pc] || much[pc] <= 0);
+        if ((most >= 2 || outlined) && span.pitches.size() >= 2) span.name = nameOf (named, f.root, chord, k.root, k.scale);
+        if (! out.empty())
+        {
+            // Through a silence the chord before is still the harmony.
+            if (out.back().end < span.start) out.back().end = span.start;
+            if (out.back().name == span.name) { out.back().end = span.end; continue; }
         }
         out.push_back (span);
     }
+    // A rest at the end holds the last one.
+    if (! out.empty()) out.back().end = std::max (out.back().end, beats.back().b);
 
     // A chord made on a known root (decision 0046) is named from it, for as
     // long as the notes sounding there are still exactly its notes.

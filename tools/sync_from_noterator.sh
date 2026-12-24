@@ -18,6 +18,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 SHARED="
 Source/Core/AutoCC.cpp Source/Core/AutoCC.h
+Source/Core/ChordFinder.cpp Source/Core/ChordFinder.h
 Source/Core/Detect.cpp Source/Core/Detect.h
 Source/Core/Edit.cpp Source/Core/Edit.h
 Source/Core/Follow.h

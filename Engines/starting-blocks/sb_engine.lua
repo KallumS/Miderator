@@ -402,11 +402,6 @@ function M.chordTones(st, degree, inv)
   return tones
 end
 
-function M.rateByName(name)
-  for _, r in ipairs(M.RATES) do if r.name == name then return r.beats end end
-  return 4
-end
-
 -- Straight, triplet or dotted. One setting, shown on every panel, applied
 -- wherever that panel reads a rate: the chord's chop, and the step an
 -- arpeggio, run or melody walks in.

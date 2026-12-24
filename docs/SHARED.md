@@ -38,6 +38,7 @@ update the commit below.
 | `dffa6c0` | 2026-10-21: Noterator's two lines of work merged (its PR #9 with 0049-0055): the Generate tab with no More button, Undo's lists, the parts chosen, Vary Notes across parts or in place, Apple's writing guidelines and 0048's keyboard and VoiceOver, `GeneratorPanel.*`. On Noterator's branch `claude/blissful-bohr-lqwr1j` |
 | `40e76f3` | 2026-10-22: `AutoCC.*`, the CC7 comment in `Perform.cpp` and the AutoCC tests in `TestScore.cpp` brought up to AutoCC 1.3 (0049 then). On Noterator's branch `claude/autocc-balfe-presets` (PR #11) |
 | `110e897` | 2026-11-01: `AutoCC.h`'s comment names AutoCC 1.3's decision by its new number, 0058. On Noterator's branch `claude/festive-shannon-ia27mv` |
+| `b8c5335` | 2026-12-24: `ChordFinder.*` (new, listed in the sync script and `CMakeLists.txt`) and `Detect.*`, Kalibre's chord and key finder, with its tests; Midi Suggester and Midi Variator with it (0059). On Noterator's branch `claude/engines-up-to-date` |
 
 ## Shared
 
