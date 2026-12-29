@@ -16,6 +16,12 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <map>
+
+#if JUCE_MAC || JUCE_LINUX
+ #include <csignal>
+ #include <sys/resource.h>
+#endif
 
 using namespace nt;
 
@@ -1062,4 +1068,156 @@ TEST ("app: Vary Notes on bars of several parts goes after them, shared across t
         }
         CHECK (partsAfter > 1);
     }
+}
+
+//==============================================================================
+
+TEST ("app: an export that fails or is cancelled leaves the file that was there (decision 0060)")
+{
+    Controller c (audio());
+    c.newScore ("Full Orchestra");
+    c.edit ("Wrote", [] (Score& s) { Note n; n.length = PPQ; n.pitch = 72; n.id = s.newId(); s.parts[0].notes.push_back (n); });
+    const auto dir = temp ("exports");
+    dir.deleteRecursively();
+    dir.createDirectory();
+    const auto f = dir.getChildFile ("mine");
+    const juce::String original ("what was there before");
+    const ExportRange bar { 0, 4 * PPQ };
+    juce::String error;
+    auto untouched = [&]
+    {
+        CHECK_EQ (f.loadFileAsString(), original);
+        CHECK_EQ (dir.getNumberOfChildFiles (juce::File::findFiles), 1);   // and nothing half-made beside it
+        CHECK (error.isNotEmpty());
+        error.clear();
+    };
+    f.replaceWithText (original);
+
+    SynthRack rack (true);
+    CHECK (! renderAudio (c.score, bar, rack, f, {}, error));             // two banks wanted, one there
+    untouched();
+    rack.ensureBanks (banksFor (c.score));
+    int calls = 0;
+    CHECK (! renderAudio (c.score, bar, rack, f, [&calls] (double) { return ++calls < 20; }, error));
+    untouched();
+
+   #if JUCE_MAC || JUCE_LINUX
+    {
+        // Writes really fail, part way, as on a full disk.
+        rlimit was {};
+        getrlimit (RLIMIT_FSIZE, &was);
+        const auto handler = std::signal (SIGXFSZ, SIG_IGN);
+        rlimit small = was;
+        small.rlim_cur = 100;
+        setrlimit (RLIMIT_FSIZE, &small);
+        const bool midi = exportMidi (c.score, bar, true, f, error);
+        const auto midiError = error;
+        error.clear();
+        const bool xml = exportMusicXml (c.score, bar, f, error);
+        const auto xmlError = error;
+        error.clear();
+        small.rlim_cur = 100000;
+        setrlimit (RLIMIT_FSIZE, &small);
+        const bool wav = renderAudio (c.score, bar, rack, f, {}, error);
+        setrlimit (RLIMIT_FSIZE, &was);
+        std::signal (SIGXFSZ, handler);
+        CHECK (! midi && midiError.isNotEmpty());
+        CHECK (! xml && xmlError.isNotEmpty());
+        CHECK (! wav);
+        untouched();
+    }
+   #endif
+
+    // And one that works replaces it.
+    CHECK (renderAudio (c.score, bar, rack, f, {}, error));
+    CHECK (rmsOf (f) > 0.0005);
+    CHECK (exportMidi (c.score, bar, true, f, error));
+    CHECK (f.loadFileAsString().startsWith ("MThd"));
+    CHECK_EQ (dir.getNumberOfChildFiles (juce::File::findFiles), 1);
+    dir.deleteRecursively();
+}
+
+TEST ("app: Vary Notes on bars chosen apart goes by the bars, not the order clicked (decision 0061)")
+{
+    for (const bool several : { false, true })
+        for (const bool inPlace : { false, true })
+        {
+            std::vector<std::pair<Tick, int>> first;
+            for (const bool lateFirst : { false, true })
+            {
+                Controller c (audio());
+                c.newScore ("String Quartet");
+                c.setBars (12);
+                std::map<int, uint32_t> marks;   // bar (from 1) -> a note in it
+                c.edit ("Wrote", [&] (Score& s)
+                {
+                    for (int bar : { 1, 2, 3, 5, 6, 9, 10 })
+                        for (size_t p = 0; p < (several ? 2u : 1u); ++p)
+                        {
+                            Note n;
+                            n.start = s.barStart (bar - 1);
+                            n.length = PPQ;
+                            n.pitch = 72 + bar;
+                            n.id = s.newId();
+                            s.parts[p].notes.push_back (n);
+                            if (p == 0) marks[bar] = n.id;
+                        }
+                });
+                const auto before = c.score;
+                const int last = several ? 1 : 0, a = lateFirst ? 4 : 1, b = lateFirst ? 1 : 4;
+                c.selectRange (a, a, 0, last);
+                c.addRange (b, b, 0, last);       // bars 2 and 5, with Cmd
+                CHECK_EQ (c.variesAcrossParts ("midi-variator"), several);
+                c.varyReplaces = inPlace;
+                const auto out = c.lua.generate ("midi-variator", c.generatorContext (true), 3, 1);
+                CHECK (! out.results.empty());
+                if (out.results.empty()) return;
+                Tick from = 0, to = 0;
+                c.auditionScore (out.results.front(), true, "midi-variator", from, to);
+                CHECK_EQ (from, c.score.barStart (inPlace ? 1 : 5));
+                CHECK_EQ (to, c.score.barStart (inPlace ? 5 : 9));
+                c.insertGenerated (out.results.front(), true, "midi-variator");
+
+                const auto& violin = c.score.parts[0];
+                auto kept = [&] (int bar) { return anyOf (violin, { marks[bar] }); };
+                CHECK (kept (1) && kept (10));
+                CHECK_EQ (kept (2), ! inPlace);
+                CHECK_EQ (kept (3), ! inPlace);   // between them: part of the span (0051)
+                CHECK_EQ (kept (5), ! inPlace);
+                CHECK_EQ (kept (6), inPlace);
+                CHECK_EQ (kept (9), inPlace);     // the last of the four after
+                std::vector<std::pair<Tick, int>> notes;
+                for (const auto& p : c.score.parts)
+                    for (const auto& n : p.notes) notes.push_back ({ n.start, n.pitch });
+                if (lateFirst) CHECK (notes == first);
+                else first = notes;
+                c.undo();
+                CHECK_EQ (c.score.parts[0].notes.size(), before.parts[0].notes.size());
+                for (int bar : { 1, 2, 3, 5, 6, 9, 10 }) CHECK (anyOf (c.score.parts[0], { marks[bar] }));
+            }
+        }
+}
+
+TEST ("app: a damaged MIDI file opens with a warning, or not at all (decision 0060)")
+{
+    Controller c (audio());
+    c.newScore ("Piano");
+    c.edit ("Wrote", [] (Score& s) { Note n; n.length = PPQ; n.pitch = 60; n.id = s.newId(); s.parts[0].notes.push_back (n); });
+    const auto f = temp ("damaged.mid");
+    juce::String message;
+    CHECK (exportMidi (c.score, {}, true, f, message));
+    CHECK (c.load (f, message));
+    CHECK (message.isEmpty());
+    juce::MemoryBlock mb;
+    f.loadFileAsData (mb);
+    f.replaceWithData (mb.getData(), mb.getSize() - 2);
+    CHECK (c.load (f, message));
+    CHECK (message.isNotEmpty());
+    message.clear();
+    CHECK (c.importFile (f, message));
+    CHECK (message.isNotEmpty());
+    f.replaceWithData (mb.getData(), 14);
+    CHECK (! c.load (f, message));
+    CHECK (message.isNotEmpty());
+    f.deleteFile();
 }

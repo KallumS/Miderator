@@ -5,6 +5,9 @@
     carries all four of AutoCC's lanes, for a sample library; audio is
     rendered through the same synth the app plays with, off the audio thread
     and faster than real time.
+
+    A file already there is replaced only by a finished one: an export that is
+    cancelled or fails leaves it as it was (decision 0060).
 */
 
 #pragma once

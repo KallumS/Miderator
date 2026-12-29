@@ -112,7 +112,7 @@ std::string writeMusicXml (const Score& score)
     engrave::Options lo;
     lo.transposedScore = true;   // MusicXML holds written pitch
     const auto lay = engrave::layout (score, lo);
-    const auto channels = channelsForParts (score);
+    const auto channels = fileChannelsForParts (score);
 
     xml::Writer w ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
                    "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" "

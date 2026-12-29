@@ -255,9 +255,11 @@ public:
 
     void prepare (double rate, int block) override
     {
-        plugin->setPlayConfigDetails (0, 2, rate, block);
+        // On its own layout: Apple's synth has more outputs than the two that
+        // are heard, refuses to be cut down to them, and writes to them all.
+        plugin->setRateAndBufferSizeDetails (rate, block);
         plugin->prepareToPlay (rate, block);
-        scratch.setSize (2, block);
+        scratch.setSize (channelsNeeded(), block);
     }
 
     void release() override { plugin->releaseResources(); }
@@ -265,7 +267,7 @@ public:
     void render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
     {
         const int n = buffer.getNumSamples();
-        if (scratch.getNumSamples() < n) scratch.setSize (std::max (2, plugin->getTotalNumOutputChannels()), n, false, false, true);
+        if (scratch.getNumSamples() < n) scratch.setSize (channelsNeeded(), n, false, false, true);
         juce::AudioBuffer<float> view (scratch.getArrayOfWritePointers(), scratch.getNumChannels(), n);
         view.clear();
         plugin->processBlock (view, midi);
@@ -277,6 +279,8 @@ public:
     juce::String name() const override { return plugin->getName(); }
 
 private:
+    int channelsNeeded() const { return std::max ({ 2, plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels() }); }
+
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     juce::AudioBuffer<float> scratch;
 };

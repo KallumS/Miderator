@@ -1,7 +1,7 @@
 # 0023 - A synth for every sixteen channels, so every part has its own
 
 - **Date:** 2026-10-07
-- **Status:** Accepted
+- **Status:** Accepted. A file's channels are now dealt by 0060.
 
 ## Context
 

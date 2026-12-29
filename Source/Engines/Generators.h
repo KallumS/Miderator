@@ -72,6 +72,11 @@ void markChordRoot (Score& score, const GeneratedResult& result, Tick at, Tick l
 // once where the span is longer - the rest left empty (decisions 0019, 0042).
 GeneratedResult fitToSpan (const GeneratedResult& result, Tick span);
 
+// The bars a variation of `bars` (first and last, from 0) takes, as ticks:
+// those bars, or as many after them - `length` ticks after them, if given, for
+// one shared across several parts (decisions 0053, 0055, 0061).
+std::pair<Tick, Tick> variationSpan (const Score& score, std::pair<int, int> bars, bool inPlace, Tick length = 0);
+
 // A result as it is auditioned (decision 0043): every note of every line, on
 // a piano, the drums on a kit, from `at` and cut at `at + length` (0: all of
 // it). The parts are added to `score` and soloed if anything else is, so

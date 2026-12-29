@@ -62,9 +62,10 @@ struct TrackWriter
         data.push_back (static_cast<uint8_t> (std::clamp (d1, 0, 127)));
         if (twoBytes) data.push_back (static_cast<uint8_t> (std::clamp (d2, 0, 127)));
     }
-    void finish (std::vector<uint8_t>& out)
+    // Ends the track at `end`, so silence after the last event is kept.
+    void finish (std::vector<uint8_t>& out, Tick end)
     {
-        meta (last, 0x2f, {});
+        meta (std::max (last, end), 0x2f, {});
         out.insert (out.end(), { 'M', 'T', 'r', 'k' });
         put32 (out, static_cast<uint32_t> (data.size()));
         out.insert (out.end(), data.begin(), data.end());
@@ -81,7 +82,9 @@ int log2Den (int den)
 
 std::vector<uint8_t> writeMidiFile (const Score& score, const PerformOptions& options)
 {
-    const auto events = perform (score, options);
+    auto forFile = options;
+    forFile.forFile = true;
+    const auto events = perform (score, forFile);
     const Tick from = std::max<Tick> (0, options.from);
     const Tick to = options.to < 0 ? score.endTick() : options.to;
 
@@ -131,7 +134,7 @@ std::vector<uint8_t> writeMidiFile (const Score& score, const PerformOptions& op
         }
         for (const auto& it : items)
             if (it.at > from && it.at < to) t.meta (it.at - from, it.type, it.payload);
-        t.finish (out);
+        t.finish (out, to - from);
     }
 
     for (size_t pi = 0; pi < score.parts.size(); ++pi)
@@ -150,7 +153,7 @@ std::vector<uint8_t> writeMidiFile (const Score& score, const PerformOptions& op
                 case PlayEvent::program:    t.channel (e.at, static_cast<uint8_t> (0xc0 | ch), e.data1, 0, false); break;
             }
         }
-        t.finish (out);
+        t.finish (out, to - from);
     }
     return out;
 }
@@ -178,10 +181,11 @@ namespace
 struct Reader
 {
     const std::vector<uint8_t>& b;
+    size_t limit;   // the end of the file, or of the track being read
     size_t p = 0;
     bool bad = false;
 
-    bool has (size_t n) const { return p + n <= b.size(); }
+    bool has (size_t n) const { return p <= limit && n <= limit - p; }
     uint8_t u8() { if (! has (1)) { bad = true; return 0; } return b[p++]; }
     uint32_t u16() { const uint32_t a = u8(); return (a << 8) | u8(); }
     uint32_t u32() { const uint32_t a = u16(); return (a << 16) | u16(); }
@@ -212,7 +216,7 @@ int rootForSignature (int fifths, bool minor)
 MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::string& fallbackInstrument)
 {
     MidiReadResult res;
-    Reader r { bytes };
+    Reader r { bytes, bytes.size() };
     if (! r.has (14) || bytes[0] != 'M' || bytes[1] != 'T' || bytes[2] != 'h' || bytes[3] != 'd')
     {
         res.error = "This is not a MIDI file.";
@@ -220,10 +224,20 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
     }
     r.p = 4;
     const uint32_t headerLen = r.u32();
-    r.u16();   // format: 0 and 1 read the same way here
+    const uint32_t format = r.u16();   // 0 and 1 read the same way here
     const uint32_t trackCount = r.u16();
     const uint32_t division = r.u16();
-    r.p = 8 + headerLen;
+    if (headerLen < 6)
+    {
+        res.error = "The MIDI file is damaged.";
+        return res;
+    }
+    if (format > 1)
+    {
+        res.error = "This MIDI file holds separate sequences (format 2), which is not supported.";
+        return res;
+    }
+    r.p = 8 + static_cast<size_t> (headerLen);
     if (division & 0x8000)
     {
         res.error = "This MIDI file counts time in SMPTE frames, which is not supported yet.";
@@ -244,8 +258,11 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
     std::vector<std::pair<Tick, std::pair<int, int>>> meterAt;   // tick -> num, den
     std::vector<std::pair<Tick, std::pair<int, bool>>> keyAt;
     std::string firstTrackName;
+    Tick fileEnd = 0;       // where the longest track ends
+    bool damaged = false;   // something the file says it has is not there
 
-    for (uint32_t track = 0; track < trackCount && r.has (8); ++track)
+    uint32_t track = 0;
+    while (track < trackCount && r.has (8))
     {
         if (! (bytes[r.p] == 'M' && bytes[r.p + 1] == 'T' && bytes[r.p + 2] == 'r' && bytes[r.p + 3] == 'k'))
         {
@@ -253,12 +270,13 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
             r.p += 4;
             const uint32_t len = r.u32();
             r.p += len;
-            --track;
             continue;
         }
         r.p += 4;
         const uint32_t len = r.u32();
+        if (! r.has (len)) damaged = true;
         const size_t end = std::min (bytes.size(), r.p + len);
+        r.limit = end;   // nothing in this track reads into the next
         uint64_t now = 0;
         uint8_t status = 0;
         std::string trackName;
@@ -284,11 +302,14 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
                 else if (type == 0x58 && n >= 2) meterAt.push_back ({ toTick (now), { d[0], 1 << std::min<int> (d[1], 6) } });
                 else if (type == 0x59 && n >= 2) keyAt.push_back ({ toTick (now), { static_cast<int8_t> (d[0]), d[1] != 0 } });
                 r.p += n;
+                if (type == 0x2f) break;
                 continue;
             }
             if (c == 0xf0 || c == 0xf7)
             {
-                r.p += r.var();
+                const uint32_t n = r.var();
+                if (! r.has (n)) { r.bad = true; break; }
+                r.p += n;
                 continue;
             }
             uint8_t d1;
@@ -297,6 +318,7 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
             const int kind = status & 0xf0, ch = status & 0x0f;
             const bool two = kind != 0xc0 && kind != 0xd0;
             const uint8_t d2 = two ? r.u8() : 0;
+            if (r.bad) break;   // half an event is none
             auto& bucket = buckets[{ t, ch }];
             bucket.track = t;
             bucket.channel = ch;
@@ -336,12 +358,23 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
         for (auto& [key, bucket] : buckets)
             if (key.first == t) bucket.name = trackName;
         if (track == 0) firstTrackName = trackName;
+        fileEnd = std::max (fileEnd, toTick (now));
+        if (r.bad) damaged = true;
+        r.bad = false;   // the next track may be whole
         r.p = end;
+        r.limit = bytes.size();
+        ++track;
     }
+    if (track < trackCount) damaged = true;
 
     // Meters become bar-based. A change off a bar line is moved to the next one.
     if (meterAt.empty()) meterAt.push_back ({ 0, { 4, 4 } });
     std::stable_sort (meterAt.begin(), meterAt.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+    // Until the file says otherwise it is in 4/4, at 120, in C: MIDI's own
+    // defaults. Without them the first change would count from the start.
+    if (meterAt.front().first > 0) meterAt.insert (meterAt.begin(), { 0, { 4, 4 } });
+    if (std::none_of (score.tempos.begin(), score.tempos.end(), [] (const Tempo& t) { return t.at <= 0; }))
+        score.tempos.insert (score.tempos.begin(), Tempo {});
     score.meters.push_back ({ 0, meterAt.front().second.first, meterAt.front().second.second });
     for (size_t i = 1; i < meterAt.size(); ++i)
     {
@@ -354,6 +387,8 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
     }
     for (const auto& [tick, k] : keyAt)
         score.keys.push_back ({ score.barAt (tick), rootForSignature (k.first, k.second), k.second ? 1 : 0 });
+    if (std::none_of (score.keys.begin(), score.keys.end(), [] (const KeySig& k) { return k.bar <= 0; }))
+        score.keys.insert (score.keys.begin(), KeySig {});
 
     int count = 0;
     for (auto& [key, bucket] : buckets)
@@ -386,8 +421,14 @@ MidiReadResult readMidiFile (const std::vector<uint8_t>& bytes, const std::strin
     else score.title = "Imported";
     score.bars = 1;
     score.normalise();
-    res.ok = ! r.bad || count > 0;
+    // The silence after the last note is part of it, as in a loop. Less than a
+    // 32nd past a bar line is a track closed late, not another bar; and only
+    // a damaged or absurd file is silent for ten thousand.
+    constexpr int mostSilentBars = 10000;
+    if (fileEnd > PPQ / 8) score.bars = std::max (score.bars, std::min (mostSilentBars, score.barAt (fileEnd - PPQ / 8) + 1));
+    res.ok = ! damaged || count > 0;
     if (! res.ok) res.error = "The MIDI file is damaged.";
+    else if (damaged) res.warning = "The MIDI file is damaged or incomplete, so some of its music may be missing.";
     return res;
 }
 

@@ -841,6 +841,8 @@ void MainComponent::openFile (const juce::File& f)
     juce::String error;
     if (! controller.load (f, error))
         showError (ui ("“") + f.getFileName() + ui ("” couldn’t be opened."), error);
+    else if (error.isNotEmpty())
+        showError (ui ("Some of “") + f.getFileName() + ui ("” couldn’t be read."), error);
     lastFolder = f.getParentDirectory();
 }
 
@@ -869,6 +871,8 @@ void MainComponent::importDialog()
         juce::String error;
         if (! controller.importFile (f, error))
             showError (ui ("“") + f.getFileName() + ui ("” couldn’t be imported."), error);
+        else if (error.isNotEmpty())
+            showError (ui ("Some of “") + f.getFileName() + ui ("” couldn’t be read."), error);
         lastFolder = f.getParentDirectory();
     });
 }
@@ -993,6 +997,8 @@ void MainComponent::filesDropped (const juce::StringArray& files, int, int)
         juce::String error;
         if (! controller.importFile (f, error))
             showError (ui ("“") + f.getFileName() + ui ("” couldn’t be imported."), error);
+        else if (error.isNotEmpty())
+            showError (ui ("Some of “") + f.getFileName() + ui ("” couldn’t be read."), error);
     }
 }
 

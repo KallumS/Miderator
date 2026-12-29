@@ -20,9 +20,11 @@ itself,
 Lua 5.4.7 in `ThirdParty/lua` (without lua.c, luac.c and the test files), and
 Bravura in `Resources/Fonts`.
 
-**8 November 2026:** `ScaleModel.h`, `ms_theory.lua` and `mv_theory.lua` are
-synced from Noterator `13656e5` - ScaleView Pro's reader with the Blocks
-dictionary removed (ScaleView `084120c`, Midi Suggester `3d5b911`, Midi
-Variator `4a858ef`, each on a branch awaiting merge). Byte-identical to
-Noterator's, and 427,776 names identical to Pro 1.3.0.
+**8 November 2026:** `ms_theory.lua` and `mv_theory.lua` are taken from
+Midi Suggester `3d5b911` and Midi Variator `4a858ef`, and `ScaleModel.h` from
+ScaleView `084120c` - each the removal of ScaleView Pro's Blocks dictionary,
+on a branch awaiting merge in its own repository (the other files keep the
+commits in the table). Each is byte-identical to its source, and each names
+427,776 voicings exactly as Pro 1.3.0 does. Noterator's own Blocks behaviour
+is untouched: a chord inserted from Blocks still records its root (0046).
 

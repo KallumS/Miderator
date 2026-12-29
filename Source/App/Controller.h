@@ -230,7 +230,8 @@ public:
     Tick playheadTick() const;
 
     //==========================================================================
-    // Files
+    // Files. Read with some of it missing, one still returns true, with a
+    // warning in `error` (decision 0060).
     void newScore (const juce::String& templateName);
     bool load (const juce::File& f, juce::String& error);
     // Adds a MIDI or MusicXML file's parts to this score, at the caret's bar.

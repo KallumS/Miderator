@@ -100,6 +100,7 @@ decisions; 0026 on are Miderator's.
 | [0053](decisions/0053-vary-notes-across-parts-goes-after.md) | Vary Notes on music in several parts puts the variation after it, shared across those parts. |
 | [0054](decisions/0054-writing-the-way-the-mac-does.md) | Text follows Apple's writing guidelines: title-style menus and buttons, … for more input, the cursor, Mac key symbols; non-ASCII through `ui()`. |
 | [0055](decisions/0055-vary-notes-after-or-in-place.md) | Vary Notes puts its variation after the selection or in its place, the user's choice (Put it), remembered; off at first. Both apps. |
+| [0061](decisions/0061-vary-notes-by-the-bars-not-the-clicks.md) | Vary Notes takes the first chosen bar to the last, whatever the order clicked; worked out once, in `variationSpan`. |
 | [0056](decisions/0056-voicing-starts-on-any.md) | Generate Notes' Voicing starts on Any, set in the adapter; Good Idea's engine unchanged. Both apps. |
 | [0057](decisions/0057-clear-all-notes.md) | Clear All takes every note out of every part, after asking; the parts, tempo, keys and bars stay; one undo. Both apps. |
 | [0058](decisions/0058-autocc-follows-lorne-balfe.md) | AutoCC's curves are AutoCC 1.3's, fitted to Lorne Balfe's mock-ups: notes start at the dynamic and swell modestly, CC7 and CC21 are held, a note within 0.4 s of the last key-up carries the line on. Both apps. |
@@ -120,6 +121,7 @@ still matter, inside MusicXML export.
 | [0007](decisions/0007-one-performance-and-the-macs-own-orchestra.md) | One performance feeds playback, WAV and .mid; sound from Apple's General MIDI Audio Unit, a built-in synth elsewhere. |
 | [0008](decisions/0008-general-midi-gets-two-cc-lanes.md) | General MIDI gets AutoCC's CC7 and CC11; a .mid gets all four lanes. |
 | [0023](decisions/0023-a-synth-per-sixteen-channels.md) | A synth per sixteen channels (up to four), so every part of a big score has a channel and a sound of its own. |
+| [0060](decisions/0060-files-whole-or-not-at-all.md) | An export replaces a file only once it is whole; MIDI files keep trailing silence, start from MIDI's defaults, warn when damaged, and give fifteen pitched parts a channel each. |
 | [0013](decisions/0013-autocc-computed-for-a-whole-part.md) | AutoCC's presets and envelope, ported and computed once per part. |
 
 ### Files

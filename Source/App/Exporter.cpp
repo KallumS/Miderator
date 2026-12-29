@@ -7,6 +7,32 @@
 namespace nt
 {
 
+namespace
+{
+juce::String writeProblem (const juce::File& file)
+{
+    return "There was a problem writing " + file.getFullPathName() + ". Check that the folder exists and you can save there.";
+}
+
+// Writes a file whole or not at all: beside the target first, and in its
+// place only once every byte is down (decision 0060). JUCE's replaceWithData
+// and replaceWithText do not look at whether the writing worked.
+bool replaceFile (const juce::File& file, const void* data, size_t size, juce::String& error)
+{
+    juce::TemporaryFile temp (file, juce::TemporaryFile::useHiddenFile);
+    bool written = false;
+    {
+        juce::FileOutputStream out (temp.getFile());
+        written = out.openedOk() && out.write (data, size);
+        out.flush();
+        written = written && out.getStatus().wasOk();
+    }
+    if (written && temp.getFile().getSize() == static_cast<juce::int64> (size) && temp.overwriteTargetFileWithTemporary()) return true;
+    error = writeProblem (file);
+    return false;
+}
+} // namespace
+
 bool exportMidi (const Score& score, ExportRange range, bool withAutoCC, const juce::File& file, juce::String& error)
 {
     PerformOptions o;
@@ -15,13 +41,7 @@ bool exportMidi (const Score& score, ExportRange range, bool withAutoCC, const j
     o.autoCC = withAutoCC;
     o.honourMuteAndSolo = false;   // a file holds every part; muting is for listening
     const auto bytes = writeMidiFile (score, o);
-    file.deleteFile();
-    if (! file.replaceWithData (bytes.data(), bytes.size()))
-    {
-        error = "There was a problem writing " + file.getFullPathName() + ". Check that the folder exists and you can save there.";
-        return false;
-    }
-    return true;
+    return replaceFile (file, bytes.data(), bytes.size(), error);
 }
 
 bool exportMusicXml (const Score& score, ExportRange range, const juce::File& file, juce::String& error)
@@ -34,12 +54,8 @@ bool exportMusicXml (const Score& score, ExportRange range, const juce::File& fi
         if (last + 1 < slice.bars) deleteBars (slice, last + 1, slice.bars - last - 1);
         if (first > 0) deleteBars (slice, 0, first);
     }
-    if (! file.replaceWithText (writeMusicXml (slice), false, false, "\n"))
-    {
-        error = "There was a problem writing " + file.getFullPathName() + ". Check that the folder exists and you can save there.";
-        return false;
-    }
-    return true;
+    const auto text = writeMusicXml (slice);
+    return replaceFile (file, text.data(), text.size(), error);
 }
 
 bool renderAudio (const Score& score, ExportRange range, SynthRack& synth, const juce::File& file,
@@ -53,18 +69,24 @@ bool renderAudio (const Score& score, ExportRange range, SynthRack& synth, const
     const double tail = 2.5;
     const auto total = static_cast<juce::int64> ((seq->length + tail) * rate);
 
-    file.deleteFile();
-    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
-    if (stream == nullptr) { error = "There was a problem writing " + file.getFullPathName() + ". Check that the folder exists and you can save there."; return false; }
+    // The rack must already have a synth for every bank: an Audio Unit is
+    // made on the message thread, and this runs on its own (decision 0023).
+    if (synth.banks() < seq->banks) { error = "There aren't enough instruments loaded to play this score. Try again."; return false; }
+
+    // Rendered beside the target, which is replaced only by a finished file
+    // (decision 0060). `temp` outlives the writer, and takes a half-made file
+    // away with it.
+    juce::TemporaryFile temp (file, juce::TemporaryFile::useHiddenFile);
+    auto fileStream = std::make_unique<juce::FileOutputStream> (temp.getFile());
+    if (! fileStream->openedOk()) { error = writeProblem (file); return false; }
+    auto* const written = fileStream.get();   // the writer's, while there is one
+    std::unique_ptr<juce::OutputStream> stream (std::move (fileStream));
     juce::WavAudioFormat wav;
     auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24));
     if (writer == nullptr) { error = "The WAV file couldn't be created."; return false; }
 
     synth.prepare (rate, block);
     juce::AudioBuffer<float> buffer (2, block);
-    // The rack must already have a synth for every bank: an Audio Unit is
-    // made on the message thread, and this runs on its own (decision 0023).
-    if (synth.banks() < seq->banks) { error = "There aren't enough instruments loaded to play this score. Try again."; return false; }
     BankMidi midi;
     // Silence on every channel to start, whatever the synths were doing.
     for (auto& bank : midi)
@@ -86,18 +108,27 @@ bool renderAudio (const Score& score, ExportRange range, SynthRack& synth, const
             for (int i = 0; i < block; ++i) d[i] = std::tanh (d[i] * 0.9f);
         }
         const int n = static_cast<int> (std::min<juce::int64> (block, total - done));
-        writer->writeFromAudioSampleBuffer (buffer, 0, n);
+        if (! writer->writeFromAudioSampleBuffer (buffer, 0, n))
+        {
+            error = writeProblem (file);
+            synth.release();
+            return false;
+        }
         if (progress && ! progress (static_cast<double> (done) / static_cast<double> (total)))
         {
-            writer.reset();
-            file.deleteFile();
             error = "The export was cancelled.";
             synth.release();
             return false;
         }
     }
     synth.release();
-    return true;
+    // Everything out to the disk, then closed, before it takes the target's place.
+    const bool complete = writer->flush() && written->getStatus().wasOk();
+    writer.reset();
+    constexpr int bytesPerFrame = 2 * 3;
+    if (complete && temp.getFile().getSize() > total * bytesPerFrame && temp.overwriteTargetFileWithTemporary()) return true;
+    error = writeProblem (file);
+    return false;
 }
 
 } // namespace nt

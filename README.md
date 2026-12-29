@@ -65,6 +65,21 @@ Noterator's, and the two open each other's projects.
 
 ![The light look, with the Blocks toolbox](docs/piano-roll-light.png)
 
+### What each file keeps
+
+| | Keeps | Leaves out |
+| --- | --- | --- |
+| **Project** (.miderator) | Everything | - |
+| **MIDI** | Notes, tempo, time and key signatures, instruments, all four AutoCC lanes, silence at the end; **muted parts too** | Mute and solo |
+| **MusicXML** | The song as notation, muted parts too | AutoCC |
+| **WAV** | What you hear: mute and solo count | - |
+
+A MIDI file has 16 channels: one for drums and 15 for everything else. In a
+song with more than 15 pitched parts, some share a channel. Each part is still
+on its own track, so give each track its own instrument in your DAW; a player
+that sends the whole file to one synth will play parts on a shared channel
+with the same sound.
+
 ## Installing on a Mac
 
 The app is built automatically on GitHub every time the code changes.

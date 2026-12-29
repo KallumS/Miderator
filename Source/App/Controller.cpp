@@ -942,6 +942,7 @@ bool Controller::readScoreFile (const juce::File& f, Score& out, juce::String& e
     std::vector<uint8_t> bytes (static_cast<const uint8_t*> (mb.getData()), static_cast<const uint8_t*> (mb.getData()) + mb.getSize());
     auto r = readMidiFile (bytes);
     if (! r.ok) { error = r.error; return false; }
+    error = r.warning;
     out = std::move (r.score);
     if (out.title == "Imported") out.title = f.getFileNameWithoutExtension().toStdString();
     return true;
@@ -1059,21 +1060,18 @@ Tick Controller::place (Score& s, const GeneratedResult& r, bool fromSelection, 
     // set to In place (0055), takes those bars of those parts instead.
     if (fromSelection && variesAcrossParts (generatorId))
     {
-        const auto [first, last] = selectedBars();
-        const Tick at = s.barStart (varyReplaces ? first : last + 1);
-        const Tick end = varyReplaces ? s.barStart (last + 1) : at + std::max<Tick> (r.length, PPQ);
+        const auto [at, end] = variationSpan (s, selectedBars(), varyReplaces, std::max<Tick> (r.length, PPQ));
         report = insertIntoRange (s, r, partsWithSelection(), at, end, base);
         return at;
     }
     if (range.active())
     {
         // Selected bars: the music fills them (decision 0019).
-        const Tick from = s.barStart (range.first), to = s.barStart (range.last + 1);
         if (! fromSelection)
         {
             // Shared across the chosen parts - or, a single line, into one
             // (0042) - each block of bars on its own (0051).
-            Tick first = from;
+            Tick first = s.barStart (range.first);
             for (const auto& b : range.blocks())
             {
                 const Tick bFrom = s.barStart (b.first), bTo = s.barStart (b.last + 1);
@@ -1090,7 +1088,9 @@ Tick Controller::place (Score& s, const GeneratedResult& r, bool fromSelection, 
         if (generatorId == "midi-variator" && ! selection.empty())
         {
             // A variation of the bars, in the part it came from: in their
-            // place, or in as many bars after them (decision 0055).
+            // place, or in as many bars after them (decision 0055) - all of
+            // them, the first chosen to the last, whichever was clicked last
+            // (0061).
             uint32_t source = range.parts.front();
             for (const auto& p : s.parts)
                 for (const auto& n : p.notes)
@@ -1098,8 +1098,8 @@ Tick Controller::place (Score& s, const GeneratedResult& r, bool fromSelection, 
             const auto* sp = s.partById (source);
             InsertOptions o = base;
             o.contextInstrument = sp != nullptr ? sp->instrument : std::string ("pno");
-            const Tick at = varyReplaces ? from : to;
-            report = insertResult (s, fitToSpan (r, to - from), source, at, o);
+            const auto [at, end] = variationSpan (s, selectedBars(), varyReplaces);
+            report = insertResult (s, fitToSpan (r, end - at), source, at, o);
             return at;
         }
     }
@@ -1244,7 +1244,10 @@ Score Controller::auditionScore (const GeneratedResult& r, bool fromSelection, c
         // (0055) - except a variation shared after several parts (0053).
         if (range.active() && (! fromSelection || generatorId == "midi-variator")
             && ! (variesAcrossParts (generatorId) && ! varyReplaces))
-            length = score.barStart (range.last + 1) - score.barStart (range.first);
+        {
+            const auto [first, last] = fromSelection ? selectedBars() : std::pair<int, int> { range.first, range.last };
+            length = score.barStart (last + 1) - score.barStart (first);
+        }
         addAudition (temp, r, at, length);
         temp.normalise();
         from = at;

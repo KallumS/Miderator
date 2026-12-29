@@ -601,3 +601,20 @@ TEST ("generators: Generate Notes starts its Voicing on Any (decision 0056)")
     CHECK (! out.results.empty());
     e.reset ("good-idea");
 }
+
+TEST ("generators: a variation takes the first chosen bar to the last, or as many after (decision 0061)")
+{
+    Score s;
+    s.bars = 12;
+    const std::pair<int, int> bars { 1, 4 };   // bars 2-5
+    const auto in = variationSpan (s, bars, true);
+    CHECK_EQ (in.first, 4 * PPQ);
+    CHECK_EQ (in.second, 20 * PPQ);
+    const auto after = variationSpan (s, bars, false);
+    CHECK_EQ (after.first, 20 * PPQ);
+    CHECK_EQ (after.second, 36 * PPQ);
+    // Shared across several parts it follows for its own length (0053).
+    const auto shared = variationSpan (s, bars, false, 2 * PPQ);
+    CHECK_EQ (shared.first, 20 * PPQ);
+    CHECK_EQ (shared.second, 22 * PPQ);
+}
