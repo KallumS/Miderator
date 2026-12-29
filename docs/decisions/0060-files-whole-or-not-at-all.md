@@ -12,10 +12,11 @@ changed music on the way out and back in.
 
 ## Decision
 
-**Writing any export.** The new file is written beside the old one and takes
+**Writing any export, or a project.** The new file is written beside the old one and takes
 its place only once every write, the last flush included, has worked. A
-cancelled or failed export leaves the old file as it was. The exporter does
-this itself (`replaceFile`, and `renderAudio` for WAV): JUCE's
+cancelled or failed one leaves the old file as it was, and a project that
+failed to save is still marked unsaved. The apps do this themselves
+(`replaceFile`, and `renderAudio` for WAV): JUCE's
 `replaceWithData` and `replaceWithText` use a temporary file too, but do not
 look at whether writing it worked, so a full disk would put half a file in
 place of a whole one.

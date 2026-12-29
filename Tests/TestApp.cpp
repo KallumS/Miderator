@@ -1221,3 +1221,44 @@ TEST ("app: a damaged MIDI file opens with a warning, or not at all (decision 00
     CHECK (message.isNotEmpty());
     f.deleteFile();
 }
+
+TEST ("app: a save that fails leaves the project that was there (decision 0060)")
+{
+   #if JUCE_MAC || JUCE_LINUX
+    Controller c (audio());
+    c.newScore ("String Quartet");
+    c.score.title = "Caf\xc3\xa9";
+    const auto dir = temp ("saves");
+    dir.deleteRecursively();
+    dir.createDirectory();
+    const auto f = dir.getChildFile ("song.noterator");
+    juce::String error;
+    CHECK (c.save (f, error));
+    const auto before = f.loadFileAsString();
+    c.edit ("Wrote", [] (Score& s) { Note n; n.length = PPQ; n.pitch = 72; n.id = s.newId(); s.parts[0].notes.push_back (n); });
+
+    rlimit was {};
+    getrlimit (RLIMIT_FSIZE, &was);
+    const auto handler = std::signal (SIGXFSZ, SIG_IGN);
+    rlimit small = was;
+    small.rlim_cur = 100;
+    setrlimit (RLIMIT_FSIZE, &small);
+    const bool saved = c.save (f, error);
+    setrlimit (RLIMIT_FSIZE, &was);
+    std::signal (SIGXFSZ, handler);
+    CHECK (! saved);
+    CHECK (error.isNotEmpty());
+    CHECK (c.dirty);                                                  // still to be saved
+    CHECK (f.loadFileAsString() == before);
+    CHECK_EQ (dir.getNumberOfChildFiles (juce::File::findFiles), 1);
+
+    // With room again it saves, and opens as it was.
+    CHECK (c.save (f, error));
+    CHECK (! c.dirty);
+    Score back;
+    CHECK (Controller::readScoreFile (f, back, error));
+    CHECK_EQ (back.title, std::string ("Caf\xc3\xa9"));
+    CHECK_EQ (back.parts[0].notes.size(), size_t (1));
+    dir.deleteRecursively();
+   #endif
+}

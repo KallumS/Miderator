@@ -1,5 +1,6 @@
 #include "Controller.h"
 
+#include "Exporter.h"
 #include "MidiFile.h"
 #include "MusicXml.h"
 #include "ScoreFile.h"
@@ -999,7 +1000,7 @@ bool Controller::importFile (const juce::File& f, juce::String& error)
 bool Controller::save (const juce::File& f, juce::String& error)
 {
     const auto text = saveScore (score);
-    if (! f.replaceWithText (text)) { error = "There was a problem writing " + f.getFullPathName() + ". Check that the folder exists and you can save there."; return false; }
+    if (! replaceFile (f, text.data(), text.size(), error)) return false;
     file = f;
     dirty = false;
     setStatus ("Saved " + f.getFileName());

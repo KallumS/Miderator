@@ -40,6 +40,7 @@ update the commit below.
 | `110e897` | 2026-11-01: `AutoCC.h`'s comment names AutoCC 1.3's decision by its new number, 0058. On Noterator's branch `claude/festive-shannon-ia27mv` |
 | `13656e5` | 2026-11-08: `ScaleModel.h`, `ms_theory.lua` and `mv_theory.lua`, ScaleView Pro's reader with the Blocks dictionary removed. On Noterator's branch `claude/remove-blocks-0011` |
 | `ad6b9eb` | 2026-12-29: exports written whole or not at all, `MidiFile.*`, `Perform.*`, `MusicXml.cpp`, `Exporter.*` (0060); `variationSpan` in `Generators.*` and the Generate tab's Into line (0061); their tests; `Engines/VENDORED.md` the same as Noterator's again. On Noterator's branch `claude/review-fixes` |
+| `3794695` | 2026-12-29: `replaceFile` in `Exporter.*`, so a project is saved whole or not at all (0060). On Noterator's branch `claude/review-fixes` |
 
 ## Shared
 

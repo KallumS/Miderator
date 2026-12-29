@@ -13,10 +13,8 @@ juce::String writeProblem (const juce::File& file)
 {
     return "There was a problem writing " + file.getFullPathName() + ". Check that the folder exists and you can save there.";
 }
+} // namespace
 
-// Writes a file whole or not at all: beside the target first, and in its
-// place only once every byte is down (decision 0060). JUCE's replaceWithData
-// and replaceWithText do not look at whether the writing worked.
 bool replaceFile (const juce::File& file, const void* data, size_t size, juce::String& error)
 {
     juce::TemporaryFile temp (file, juce::TemporaryFile::useHiddenFile);
@@ -31,7 +29,6 @@ bool replaceFile (const juce::File& file, const void* data, size_t size, juce::S
     error = writeProblem (file);
     return false;
 }
-} // namespace
 
 bool exportMidi (const Score& score, ExportRange range, bool withAutoCC, const juce::File& file, juce::String& error)
 {
