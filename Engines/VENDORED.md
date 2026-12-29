@@ -33,3 +33,11 @@ Noterator's, and 427,776 names identical to Pro 1.3.0.
 
 **24 December 2026:** Midi Suggester and Midi Variator again: both find chords
 and keys with Kalibre's finder now, as `ChordFinder.*` does here (0059).
+
+**29 December 2026:** ScaleView Pro's 0015 and 0016 are in this copy: a draw
+nothing else settles counts up from the key's root, so a chord reads the same
+way in every key, and a five- or six-note scale's 3rd and 5th are its own.
+`Source/Core/ScaleModel.h` is the plugin's file, byte for byte; `ms_theory.lua`
+and `mv_theory.lua` are Midi Suggester's and Midi Variator's (their branches
+`claude/scaleview-chord-fixes`), whose scales all have seven notes, so only
+0015 changes anything there.
