@@ -603,27 +603,56 @@ function M.replace(sug, i, ch, line)
   return M.describe(sug, line)
 end
 
--- The shortest chord a split may leave: a beat.
-function M.canSplit(sug, i)
-  return sug.chords[i].len >= 2 * sug.pulse - 1e-9
+-- The best chord to pass through at i on the way to the next one. Not one on
+-- the next chord's own root: G7 before C would become G7 C | C, which is the
+-- next chord come early and leads nowhere. Nor the chord before held longer.
+local function passing(sug, i, line)
+  local before, after = sug.chords[i - 1], sug.chords[i + 1]
+  for _, alt in ipairs(M.alternatives(sug, i, line)) do
+    if not (after and alt.chord.root == after.chord.root)
+       and not (before and alt.chord.id == before.chord.id) then
+      return alt.chord
+    end
+  end
 end
 
---[[  Splits chord i in two, on the beat nearest its middle, and puts the best
-      alternative in the second half - a passing chord, leading into the
-      chord after. Returns the new chord's index, or nil if it is too short
-      to split. ]]
-function M.split(sug, i, line)
-  if not M.canSplit(sug, i) then return nil end
-  local c = sug.chords[i]
+--[[  Chord i split in two, on the beat nearest its middle, with a passing
+      chord in the second half, leading into the chord after. A secondary
+      dominant can only go to its target, so nothing may come between them:
+      it keeps the second half, and the passing chord goes before it.
+
+      Returns the chords that makes and the new one's index, or nil: a half
+      may not be shorter than a beat, and between two secondary dominants
+      (the D7 of A7 D7 G7) no other chord can stand. ]]
+local function halves(sug, i, line)
   local p = sug.pulse
+  if sug.chords[i].len < 2 * p - 1e-9 then return nil end
+  local try = M.copy(sug)
+  local c = try.chords[i]
   local half = math.floor(c.len / 2 / p + 0.5) * p
   half = math.max(p, math.min(c.len - p, half))
-  table.insert(sug.chords, i + 1, { start = c.start + half, len = c.len - half, chord = c.chord })
+  table.insert(try.chords, i + 1, { start = c.start + half, len = c.len - half, chord = c.chord })
   c.len = half
-  local best = M.alternatives(sug, i + 1, line)[1]
-  if best then sug.chords[i + 1].chord = best.chord end
+  for _, at in ipairs({ i + 1, i }) do
+    local ch = passing(try, at, line)
+    if ch then
+      try.chords[at].chord = ch
+      return try.chords, at
+    end
+  end
+end
+
+function M.canSplit(sug, i, line)
+  return halves(sug, i, line) ~= nil
+end
+
+-- Splits chord i. Returns the new chord's index, or nil if it cannot be.
+function M.split(sug, i, line)
+  local chords, at = halves(sug, i, line)
+  if not chords then return nil end
+  sug.chords = chords
   M.describe(sug, line)
-  return i + 1
+  return at
 end
 
 function M.canRemove(sug) return #sug.chords > 1 end
