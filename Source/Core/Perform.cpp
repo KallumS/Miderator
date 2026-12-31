@@ -7,6 +7,24 @@
 namespace nt
 {
 
+namespace
+{
+// Drums on channel 10, every other part the next of `free`, round again past
+// the last.
+std::vector<int> dealChannels (const Score& score, const std::vector<int>& free)
+{
+    std::vector<int> channels;
+    size_t next = 0;
+    for (const auto& part : score.parts)
+    {
+        if (instrumentById (part.instrument).drums) { channels.push_back (drumChannel); continue; }
+        channels.push_back (free[next]);
+        next = (next + 1) % free.size();
+    }
+    return channels;
+}
+} // namespace
+
 std::vector<int> channelsForParts (const Score& score)
 {
     // The channels a pitched part may have, in the order they are handed out.
@@ -18,15 +36,15 @@ std::vector<int> channelsForParts (const Score& score)
             if (bank == 0 && (ch == liveChannel || ch == previewChannel)) continue;
             free.push_back (bank * channelsPerBank + ch);
         }
-    std::vector<int> channels;
-    size_t next = 0;
-    for (const auto& part : score.parts)
-    {
-        if (instrumentById (part.instrument).drums) { channels.push_back (drumChannel); continue; }
-        channels.push_back (free[next]);
-        next = (next + 1) % free.size();
-    }
-    return channels;
+    return dealChannels (score, free);
+}
+
+std::vector<int> fileChannelsForParts (const Score& score)
+{
+    std::vector<int> free;
+    for (int ch = 0; ch < channelsPerBank; ++ch)
+        if (ch != drumChannel) free.push_back (ch);
+    return dealChannels (score, free);
 }
 
 int banksForParts (const std::vector<int>& channels)
@@ -50,7 +68,7 @@ std::vector<PlayEvent> perform (const Score& score, const PerformOptions& option
     std::vector<PlayEvent> events;
     const Tick from = std::max<Tick> (0, options.from);
     const Tick to = options.to < 0 ? std::max (score.endTick(), score.lastNoteEnd()) : options.to;
-    const auto channels = channelsForParts (score);
+    const auto channels = options.forFile ? fileChannelsForParts (score) : channelsForParts (score);
 
     for (size_t pi = 0; pi < score.parts.size(); ++pi)
     {

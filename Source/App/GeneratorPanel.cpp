@@ -194,8 +194,14 @@ void GeneratorPanel::changeListenerCallback (juce::ChangeBroadcaster*)
         into = "Into: " + controller.rangeText();
         if (! needsSelection() && controller.range.parts.size() > 1) into += ui (" — one line to ") + lineName;
         if (needsSelection())
+        {
+            // The bars it takes, by number: between bars chosen apart too (0061).
+            const auto span = variationSpan (controller.score, controller.selectedBars(), controller.varyReplaces);
+            const int a = controller.score.barAt (span.first) + 1, b = controller.score.barAt (span.second - 1) + 1;
+            const juce::String bars = a == b ? "bar " + juce::String (a) : "bars " + juce::String (a) + ui ("–") + juce::String (b);
             into = controller.selection.empty() ? juce::String ("Choose bars with music in them to vary.")
-                 : controller.rangeText() + (controller.varyReplaces ? ui (" — the variation replaces them") : ui (" — the variation goes in the bars after"));
+                 : controller.rangeText() + (controller.varyReplaces ? ui (" — the variation replaces ") : ui (" — the variation goes in ")) + bars;
+        }
     }
     // Vary Notes on music in several parts goes after it, across them (0053),
     // or in its place (0055).

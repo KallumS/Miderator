@@ -237,6 +237,36 @@ TEST ("generators: Good Idea fits its length to the selected bars")
         if (st.id == "motifBars") CHECK_EQ (st.names[static_cast<size_t> (st.index)], std::string ("Any"));   // left as it was
 }
 
+TEST ("generators: Good Idea never runs a note into the same pitch again, and knows a bar of 3/16 (its 0033)")
+{
+    auto& e = engineInstance();
+    GeneratorContext ctx;
+    e.reset ("good-idea");
+    int kind = -1;
+    for (const auto& s : e.settings ("good-idea", ctx))
+        if (s.id == "kind")
+            kind = static_cast<int> (std::find (s.names.begin(), s.names.end(), "Drums") - s.names.begin());
+    CHECK (kind >= 0);
+    e.set ("good-idea", "kind", kind, ctx);
+    const auto drums = e.generate ("good-idea", ctx, 1, 120);
+    CHECK_EQ (drums.error, std::string());
+    CHECK (drums.results.size() >= size_t (100));
+    int over = 0;
+    for (const auto& r : drums.results)
+        for (const auto& p : r.parts)
+            for (const auto& a : p.notes)
+                for (const auto& b : p.notes)
+                    if (&a != &b && a.pitch == b.pitch && a.start <= b.start && a.start + a.length > b.start) ++over;
+    CHECK_EQ (over, 0);
+
+    ctx.num = 3; ctx.den = 16;
+    const auto small = e.generate ("good-idea", ctx, 1, 40);
+    CHECK_EQ (small.error, std::string());
+    CHECK (! small.results.empty());
+    for (const auto& r : small.results) CHECK_EQ (r.length % (PPQ * 3 / 4), Tick (0));   // whole bars of 3/16
+    e.reset ("good-idea");
+}
+
 TEST ("generators: Starting Blocks offers every chord family, one block per degree")
 {
     auto& e = engineInstance();
@@ -600,4 +630,21 @@ TEST ("generators: Generate Notes starts its Voicing on Any (decision 0056)")
     CHECK (out.error.empty());
     CHECK (! out.results.empty());
     e.reset ("good-idea");
+}
+
+TEST ("generators: a variation takes the first chosen bar to the last, or as many after (decision 0061)")
+{
+    Score s;
+    s.bars = 12;
+    const std::pair<int, int> bars { 1, 4 };   // bars 2-5
+    const auto in = variationSpan (s, bars, true);
+    CHECK_EQ (in.first, 4 * PPQ);
+    CHECK_EQ (in.second, 20 * PPQ);
+    const auto after = variationSpan (s, bars, false);
+    CHECK_EQ (after.first, 20 * PPQ);
+    CHECK_EQ (after.second, 36 * PPQ);
+    // Shared across several parts it follows for its own length (0053).
+    const auto shared = variationSpan (s, bars, false, 2 * PPQ);
+    CHECK_EQ (shared.first, 20 * PPQ);
+    CHECK_EQ (shared.second, 22 * PPQ);
 }

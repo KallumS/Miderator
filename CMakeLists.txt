@@ -171,6 +171,7 @@ target_sources(MideratorRender PRIVATE
     tools/RenderRoll.cpp
     Source/App/Controller.cpp
     Source/App/AudioEngine.cpp
+    Source/App/Exporter.cpp
     ${MIDERATOR_VIEWS})
 target_include_directories(MideratorRender PRIVATE Source/App)
 target_compile_definitions(MideratorRender PRIVATE

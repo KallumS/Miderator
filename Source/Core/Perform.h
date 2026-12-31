@@ -39,6 +39,8 @@ struct PerformOptions
     // volume only; a file for a sample library gets all four (decision 0008).
     std::vector<int> autoCCControllers;
     bool honourMuteAndSolo = true;
+    // Channels for a file, which has sixteen and no banks (decision 0060).
+    bool forFile = false;
     bool includeSetup = true;         // program and volume at the top of each channel
 };
 
@@ -54,6 +56,10 @@ constexpr int liveChannel = 14, previewChannel = 15, drumChannel = 9;
 // part a channel of its own - through the first bank, then the next - and
 // only past maxBanks are channels shared.
 std::vector<int> channelsForParts (const Score& score);
+// The same for a file: fifteen pitched parts have a channel each, 15 and 16
+// among them, as no keyboard or preview plays into a file; a sixteenth shares
+// the first's (decision 0060).
+std::vector<int> fileChannelsForParts (const Score& score);
 // How many banks (synths) those channels need.
 int banksForParts (const std::vector<int>& channels);
 

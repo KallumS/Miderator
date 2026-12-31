@@ -19,3 +19,4 @@ Miderator was copied from it.
 | [2026-10-15](2026-10-15-apple-guidelines.md) | The window against Apple's Human Interface Guidelines (0048), after Noterator: contrast, the keyboard, VoiceOver, the status line under the toolbar, Interface Size, a track's M and S large enough. |
 | [2026-10-21](2026-10-21-vary-voicing-clear.md) | After Noterator: Vary Notes after or in place of the selection, Voicing on Any, Clear All (0055-0057). |
 | [2026-11-01](2026-11-01-mac-build-fixed.md) | The Mac build mended: a merge of `main` had put back older app files and undone 0049-0057; AutoCC 1.3's decision renumbered 0058. |
+| [2026-12-29](2026-12-29-review-fixes.md) | An outside review's six findings fixed: safe exports, Vary Notes by the bars, MIDI files (0060, 0061); Apple's synth given all its outputs. Both apps. |

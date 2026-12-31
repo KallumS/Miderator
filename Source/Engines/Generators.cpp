@@ -109,6 +109,13 @@ GeneratedResult fitToSpan (const GeneratedResult& result, Tick span)
     return out;
 }
 
+std::pair<Tick, Tick> variationSpan (const Score& score, std::pair<int, int> bars, bool inPlace, Tick length)
+{
+    const Tick from = score.barStart (bars.first), to = score.barStart (bars.second + 1);
+    if (inPlace) return { from, to };
+    return { to, to + (length > 0 ? length : to - from) };
+}
+
 std::vector<std::vector<Note>> spreadChords (const std::vector<Note>& notes, int lines)
 {
     std::vector<std::vector<Note>> out (static_cast<size_t> (std::max (0, lines)));

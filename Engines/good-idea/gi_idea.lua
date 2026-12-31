@@ -106,7 +106,7 @@ local function weighted(rnd, items, weights) return pickAt(rnd(), items, weights
 function M.meter(num, den)
   num = math.max(1, math.floor(tonumber(num) or 4))
   den = math.max(1, math.floor(tonumber(den) or 4))
-  local bar = math.max(4, round(num * 16 / den))
+  local bar = math.max(1, round(num * 16 / den))
   local beat
   if den == 8 and num % 3 == 0 and num >= 6 then beat = 6
   else beat = math.max(1, math.floor(16 / den)) end
@@ -556,6 +556,7 @@ function M.newState()
   st.swing = 0
   st.follow = 1            -- 1.17: play along when REAPER plays
   st.exportTo = "Project"  -- 1.17: where Export writes (gi_place's exportDir)
+  st.startAt = "Cursor"    -- 0033: where an idea starts, heard or inserted (gi_place's anchorQN)
   return st
 end
 
@@ -575,6 +576,7 @@ function M.clampState(st)
   st.swing = (swing and swing >= 0 and swing <= 100) and math.floor(swing) or 0
   st.follow = (tonumber(st.follow) == 0) and 0 or 1
   if st.exportTo ~= "REAPER" and st.exportTo ~= "Folder" then st.exportTo = "Project" end
+  if st.startAt ~= "Bar" then st.startAt = "Cursor" end
   return st
 end
 
@@ -2333,6 +2335,7 @@ function M.cell(meter, base, len, pace, groove, rnd, figures)
       for _, o in ipairs(pat) do out[#out + 1] = pc[1] + o * P.unit end
     end
   end
+  if #out == 0 and meter.bar < 4 then out[1] = 0 end      -- (1/16: no room but for the downbeat)
   return M.figure(meter, base, len, out, figures, rnd, true)
 end
 
@@ -3750,6 +3753,7 @@ function M.kickPattern(meter, r, rnd)
     return out
   end
   local slots = meter.bar // 2
+  if slots < 2 then return { 0 } end      -- (A bar under a quarter note, 3/16 say: the downbeat.)
   local k = ({ Calm = 1, Flowing = 2, Busy = 3 })[r.pace] or 2
   k = math.max(1, round(k * slots / 8))
   if plainGroove(r.groove) == "Syncopated" then
@@ -4044,8 +4048,9 @@ function M.drumIdea(meter, r, rnd, ghostRnd)
   -- The answering bar: one small change, chosen once for the whole idea.
   local change = pickOne(rnd, { "pickup", "double", "open" })
 
+  -- (A bar of one beat, 1/4 say, has no room for a fill after its downbeat.)
   local fills = {}
-  for b = 0, bars - 1 do
+  for b = 0, (bar > meter.beat) and bars - 1 or -1 do
     local last = (b == bars - 1)
     if (r.fills == "At the end" and last) or
        (r.fills == "Every 4 bars" and ((b + 1) % 4 == 0 or last)) or
@@ -4202,7 +4207,23 @@ local function toBlockNotes(list, chan, vel, warp, meter, part)
     if a.pitch ~= b.pitch then return a.pitch < b.pitch end
     return a.len < b.len
   end)
-  return out
+  -- (0033) A note lets go before the same pitch comes again: a triplet's last
+  -- note is a sixteenth long but the next beat's sixteenth can come sooner,
+  -- and a MIDI file would let the second note go with the first.
+  -- The same pitch twice at once (a pickup kick where the kick already is) is
+  -- one note, as loud and as long as the more of the two.
+  local before, clean = {}, {}
+  for _, n in ipairs(out) do
+    local p = before[n.pitch]
+    if p and n.start - p.start < 1e-9 then
+      p.len, p.vel, p.accent = math.max(p.len, n.len), math.max(p.vel, n.vel), p.accent or n.accent
+    else
+      if p and p.start + p.len > n.start then p.len = n.start - p.start end
+      before[n.pitch] = n
+      clean[#clean + 1] = n
+    end
+  end
+  return clean
 end
 
 -- The chords as a musician reads them: bar by bar, | C G | Am F |. A chord
