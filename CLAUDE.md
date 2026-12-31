@@ -67,7 +67,7 @@ gets undone.
 | `Source/App/GeneratorPanel.*`, `BlocksPanel.*`, `SettingsList.*` | The Generate tab (0017), the Blocks toolbox (0018, 0024) with a small piano-roll preview, and the settings menus both draw from an adapter. |
 | `Source/App/Panels.*`, `MainComponent.*`, `Theme.*` | Toolbar, the status line under it, Parts tab, keys and menus (File holds New, Open, Save, Export, Undo, the song's settings, Sound, Step input and Light, 0037-0039; View holds Interface Size, 0048), colours (both looks in `theme::rollColours`), the keyboard's ring. |
 | `Source/App/SystemSettings.*` | The Mac's Increase Contrast and Reduce Motion, read through the Objective-C runtime (0048). Miderator's own copy of Noterator's. |
-| `Tests/Test*.cpp` | Core tests (110), no JUCE; `TestRoll.cpp` is Miderator's own. `Tests/TestApp.cpp` and `Tests/TestWindow.cpp` are the JUCE-side tests (37); `TestWindow` holds the window to Apple's guidelines (0048). |
+| `Tests/Test*.cpp` | Core tests (114), no JUCE; `TestRoll.cpp` is Miderator's own. `Tests/TestApp.cpp` and `Tests/TestWindow.cpp` are the JUCE-side tests (37); `TestWindow` holds the window to Apple's guidelines (0048). |
 | `tools/` | `RenderRoll.cpp` (MideratorRender, PNGs of the real views), `try_generators.lua`, `sync_engines.sh`, `sync_from_noterator.sh`. `build-mac.command`, at the top, builds the app on the user's Mac (0045). |
 
 ## Working in it
