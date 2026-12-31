@@ -1,7 +1,7 @@
 # 0014 - Chord and key lanes: ScaleView names, Suggester's key finder, and only real harmony named
 
 - **Date:** 2026-10-07
-- **Status:** Accepted
+- **Status:** Accepted; how chords are cut and the key found is [0059](0059-chords-and-keys-by-kalibres-finder.md)'s since 24 December 2026
 
 ## Context
 

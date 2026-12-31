@@ -54,6 +54,7 @@ add_library(MideratorCore STATIC
     Source/Core/Score.cpp
     Source/Core/Instruments.cpp
     Source/Core/Spelling.cpp
+    Source/Core/ChordFinder.cpp
     Source/Core/Detect.cpp
     Source/Core/AutoCC.cpp
     Source/Core/Perform.cpp

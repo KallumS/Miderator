@@ -3451,7 +3451,7 @@ end
 -- held until it moves again; struck where the chord comes only if nowhere
 -- else (or if the tune is silent there).
 function M.fillOnsets(meter, sl, tune, to)
-  local starts, sounding = {}, {}
+  local starts = {}
   for _, n in ipairs(tune) do starts[#starts + 1] = n end
   local function lastBefore(st)
     local best

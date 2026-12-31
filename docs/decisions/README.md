@@ -72,3 +72,4 @@ piano roll changed say so at the top. 0026 on are Miderator's own.
 | [0056](0056-voicing-starts-on-any.md) | Generate Notes' Voicing starts on Any | Accepted |
 | [0057](0057-clear-all-notes.md) | Clear All takes every note out | Accepted |
 | [0058](0058-autocc-follows-lorne-balfe.md) | AutoCC's curves follow Lorne Balfe's, as AutoCC 1.3 does | Accepted |
+| [0059](0059-chords-and-keys-by-kalibres-finder.md) | Chords and keys found by Kalibre's finder | Accepted |
