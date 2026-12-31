@@ -8,7 +8,7 @@ then run `tools/sync_engines.sh` and update this table.
 | --- | --- | --- | --- |
 | `good-idea/` | KallumS/Good-Idea | 9d190d1 | gi_theory.lua, gi_idea.lua |
 | `midi-catalogue/` | KallumS/Midi-Catalogue | 950ec3f | mc_theory.lua, mc_orchestra.lua, mc_catalogue.lua |
-| `midi-suggester/` | KallumS/Midi-Suggester | eff34ba | ms_theory.lua, ms_read.lua, ms_harmony.lua, ms_melody.lua |
+| `midi-suggester/` | KallumS/Midi-Suggester | bdc3842 | ms_theory.lua, ms_read.lua, ms_harmony.lua, ms_melody.lua |
 | `midi-variator/` | KallumS/Midi-Variator | d57d7de | mv_theory.lua, mv_vary.lua |
 | `starting-blocks/` | KallumS/Starting-Blocks-Notation | 967a48f | sb_engine.lua |
 
@@ -33,3 +33,17 @@ Noterator's, and 427,776 names identical to Pro 1.3.0.
 
 **24 December 2026:** Midi Suggester and Midi Variator again: both find chords
 and keys with Kalibre's finder now, as `ChordFinder.*` does here (0059).
+
+**29 December 2026:** ScaleView Pro's 0015 and 0016 are in this copy: a draw
+nothing else settles counts up from the key's root, so a chord reads the same
+way in every key, and a five- or six-note scale's 3rd and 5th are its own.
+`Source/Core/ScaleModel.h` is the plugin's file, byte for byte; `ms_theory.lua`
+and `mv_theory.lua` are Midi Suggester's and Midi Variator's (their branches
+`claude/scaleview-chord-fixes`), whose scales all have seven notes, so only
+0015 changes anything there.
+
+**30 December 2026:** `ms_read.lua` is Midi Suggester `a79fddd` (its branch
+`claude/review-fixes`): on Auto, a selection that strikes some chords and breaks
+others is read as chords, not a melody. `ms_harmony.lua` is `bdc3842`, on the
+same branch: splitting a chord never repeats the one beside it. Nothing here
+splits chords yet. The other two files are the same at both commits.

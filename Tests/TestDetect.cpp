@@ -106,6 +106,17 @@ TEST ("detect: ScaleView Pro's altered dominants and no-slash draws")
     CHECK_EQ (nameSounding ({ 55, 57, 62, 65, 67 }, 0, 0), std::string ("G7sus2"));    // was DminAdd11/G
 }
 
+//  ScaleView Pro's decisions 0015 and 0016, December 2026. Roots: 0 is C, 2 is Db;
+//  scales: 0 is Major, 9 Major Pentatonic, 12 Minor Blues.
+TEST ("detect: ScaleView Pro's draws follow the key, and a short scale's degrees are its own")
+{
+    CHECK_EQ (nameSounding ({ 51, 53, 57, 59 }, 0, 0), std::string ("F7b5/D#"));
+    CHECK_EQ (nameSounding ({ 52, 54, 58, 60 }, 2, 0), std::string ("Gb7b5/E"));       // the same, a semitone up: was C7b5/E
+    CHECK_EQ (nameSounding ({ 59, 62, 67, 79 }, 0, 9), std::string ("G"));             // was G/B
+    CHECK_EQ (nameSounding ({ 60, 64, 69, 81 }, 0, 9), std::string ("Amin/C"));        // was Amin
+    CHECK_EQ (nameSounding ({ 57, 60, 65, 77 }, 0, 12), std::string ("F/A"));          // was F
+}
+
 TEST ("detect: the key signature settles a near tie")
 {
     // C E A G: as much A minor as C major.

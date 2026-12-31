@@ -155,6 +155,7 @@ struct Key
 {
     std::array<bool, 12> lit {};
     std::array<bool, 12> tonic {};  // its 1st, 3rd and 5th degrees, for the bass
+    int home { 0 };                 // its root's pitch class; C with no scale
     std::array<std::string, 12> names {};
     std::string label { "No scale selected" };
     bool hasScale { false };
@@ -178,6 +179,7 @@ inline Key buildKey (int rootIndex, int scaleIndex)
     const auto& root  = roots[static_cast<size_t> (rootIndex)];
     const auto& scale = scales[static_cast<size_t> (scaleIndex)];
     const int rootPc  = root.pitchClass();
+    key.home = rootPc;
 
     std::array<bool, 12> spelled {};
     int sharps = 0, flats = 0;
@@ -188,7 +190,15 @@ inline Key buildKey (int rootIndex, int scaleIndex)
         const auto name = spellAs (root.letter + scale.letterSteps[degree], pc);
 
         key.lit[static_cast<size_t> (pc)] = true;
-        if (degree == 0 || degree == 2 || degree == 4)   // the 1st, 3rd and 5th
+
+        /*  The 1st, 3rd and 5th are found by letter: a five-note scale leaves
+            letters out, so its third note is not its third. Where two notes
+            share a letter (the blues scales, half-whole), the later is the
+            degree and the earlier the blue note beside it. */
+        const int step = scale.letterSteps[degree];
+        const bool lastOnItsLetter = degree + 1 == scale.letterSteps.size()
+                                     || scale.letterSteps[degree + 1] != step;
+        if ((step == 0 || step == 2 || step == 4) && lastOnItsLetter)
             key.tonic[static_cast<size_t> (pc)] = true;
 
         if (! name.empty())
@@ -746,8 +756,12 @@ inline std::string chordName (const std::vector<int>& heldNotes, const Key& key)
                   bool slash = false; };
     Best best;
 
-    for (int root = 0; root < 12; ++root)
+    /*  Counted up from the key's root rather than from C, so that a draw
+        nothing below settles goes the same way when a chord and its key are
+        moved together. With no scale chosen that root is C. */
+    for (int step = 0; step < 12; ++step)
     {
+        const int root = (key.home + step) % 12;
         if (! classes[static_cast<size_t> (root)]) continue;
 
         std::array<bool, 12> has {};

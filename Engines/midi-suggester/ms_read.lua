@@ -28,6 +28,11 @@ M.CHORD_SHARE = 0.3
 -- one note at a time but lets them ring into each other.
 M.CHORD_DENSITY = 2.5
 
+-- Or, where a part changes how it plays, this share of its bars holding a
+-- chord - struck, or broken into single notes - with at least one struck.
+-- A tune can outline a chord for a bar, so broken bars alone don't count.
+M.MIXED_SHARE = 0.6
+
 local function byStart(a, b)
   if a.start ~= b.start then return a.start < b.start end
   return a.pitch < b.pitch
@@ -85,20 +90,85 @@ function M.density(notes)
   return weighted / busy
 end
 
+-- The chords a bar of single notes can spell: triads and their sevenths.
+local SPELLS = { { 0, 4, 7, 11 }, { 0, 4, 7, 10 }, { 0, 3, 7, 10 }, { 0, 3, 6, 10 },
+                 { 0, 3, 6, 9 }, { 0, 4, 8 } }
+
+local function pitchClasses(notes)
+  local pcs, count = {}, 0
+  for _, n in ipairs(notes) do
+    if not pcs[n.pitch % 12] then pcs[n.pitch % 12] = true; count = count + 1 end
+  end
+  return pcs, count
+end
+
+-- Whether the notes struck from `from` up to `to` are one chord, broken: three
+-- or more different notes, all of them that chord's.
+local function broken(notes, from, to)
+  local here = {}
+  for _, n in ipairs(notes) do
+    if n.start >= from - 1e-6 and n.start < to - 1e-6 then here[#here + 1] = n end
+  end
+  local pcs, count = pitchClasses(here)
+  if count < 3 then return false end
+  for root = 0, 11 do
+    for _, kind in ipairs(SPELLS) do
+      local held = 0
+      for _, iv in ipairs(kind) do if pcs[(root + iv) % 12] then held = held + 1 end end
+      if held == count then return true end
+    end
+  end
+  return false
+end
+
+--[[  The share of the bars with anything struck in them that hold a chord,
+      and how many of those are struck chords: half of what is struck is
+      chords, or one is held for half the bar. A broken bar may change chord
+      half way. ]]
+function M.chordBars(events, barBeats)
+  local bars, order = {}, {}
+  for _, ev in ipairs(events) do
+    -- A human hand can be a hair ahead of the bar line.
+    local b = math.floor((ev.start + M.ONSET_TOLERANCE / 2) / barBeats)
+    if not bars[b] then bars[b] = { events = 0, chordal = 0, held = 0, notes = {} }; order[#order + 1] = b end
+    local bar = bars[b]
+    bar.events = bar.events + 1
+    for _, n in ipairs(ev.notes) do bar.notes[#bar.notes + 1] = n end
+    if select(2, pitchClasses(ev.notes)) >= 3 then
+      local len = math.huge
+      for _, n in ipairs(ev.notes) do len = math.min(len, n.len) end
+      bar.chordal, bar.held = bar.chordal + 1, bar.held + len
+    end
+  end
+  local struck, spelled = 0, 0
+  for _, b in ipairs(order) do
+    local bar, from = bars[b], b * barBeats - M.ONSET_TOLERANCE / 2
+    local half, to = from + barBeats / 2, from + barBeats
+    if bar.chordal > 0 and (bar.chordal * 2 >= bar.events or bar.held >= barBeats / 2 - M.ONSET_TOLERANCE) then
+      struck = struck + 1
+    elseif bar.events >= 4 and (broken(bar.notes, from, to)
+           or broken(bar.notes, from, half) and broken(bar.notes, half, to)) then
+      spelled = spelled + 1
+    end
+  end
+  return (struck + spelled) / #order, struck
+end
+
 --[[  "Melody" or "Chords", and the two measurements that decided it, so the
-      window can say why. ]]
-function M.classify(notes)
+      window can say why. Given the length of a bar, a part that strikes some
+      of its chords and breaks others is told from a tune as well. ]]
+function M.classify(notes, barBeats)
   if #notes == 0 then return nil, 0, 0 end
   local events, chordal = M.events(notes), 0
   for _, ev in ipairs(events) do
-    local pcs, count = {}, 0
-    for _, n in ipairs(ev.notes) do
-      if not pcs[n.pitch % 12] then pcs[n.pitch % 12] = true; count = count + 1 end
-    end
-    if count >= 3 then chordal = chordal + 1 end
+    if select(2, pitchClasses(ev.notes)) >= 3 then chordal = chordal + 1 end
   end
   local share, density = chordal / #events, M.density(notes)
   local kind = (share >= M.CHORD_SHARE or density >= M.CHORD_DENSITY) and "Chords" or "Melody"
+  if kind == "Melody" and barBeats then
+    local held, struck = M.chordBars(events, barBeats)
+    if struck > 0 and held >= M.MIXED_SHARE then kind = "Chords" end
+  end
   return kind, share, density
 end
 
@@ -248,7 +318,7 @@ end
 function M.analyse(notes, barBeats, T, kind)
   local r = { notes = notes, barBeats = barBeats }
   local detected
-  detected, r.share, r.density = M.classify(notes)
+  detected, r.share, r.density = M.classify(notes, barBeats)
   r.detected = detected
   r.kind = kind or detected
   if not r.kind then return nil end
