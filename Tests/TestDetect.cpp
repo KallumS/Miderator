@@ -1,6 +1,7 @@
 #include "Check.h"
 
 #include "Detect.h"
+#include "ScaleModel.h"
 #include "Spelling.h"
 
 #include <algorithm>
@@ -105,6 +106,17 @@ TEST ("detect: ScaleView Pro's altered dominants and no-slash draws")
     CHECK_EQ (nameSounding ({ 55, 57, 62, 65, 67 }, 0, 0), std::string ("G7sus2"));    // was DminAdd11/G
 }
 
+//  ScaleView Pro's decisions 0015 and 0016, December 2026. Roots: 0 is C, 2 is Db;
+//  scales: 0 is Major, 9 Major Pentatonic, 12 Minor Blues.
+TEST ("detect: ScaleView Pro's draws follow the key, and a short scale's degrees are its own")
+{
+    CHECK_EQ (nameSounding ({ 51, 53, 57, 59 }, 0, 0), std::string ("F7b5/D#"));
+    CHECK_EQ (nameSounding ({ 52, 54, 58, 60 }, 2, 0), std::string ("Gb7b5/E"));       // the same, a semitone up: was C7b5/E
+    CHECK_EQ (nameSounding ({ 59, 62, 67, 79 }, 0, 9), std::string ("G"));             // was G/B
+    CHECK_EQ (nameSounding ({ 60, 64, 69, 81 }, 0, 9), std::string ("Amin/C"));        // was Amin
+    CHECK_EQ (nameSounding ({ 57, 60, 65, 77 }, 0, 12), std::string ("F/A"));          // was F
+}
+
 TEST ("detect: the key signature settles a near tie")
 {
     // C E A G: as much A minor as C major.
@@ -186,4 +198,42 @@ TEST ("detect: a chord made on a known root is named from it, until its notes ch
     CHECK_EQ (nameFromRoot ({ 64, 67, 71, 72 }, 0, 0, 0), std::string ("Cmaj7/E"));
     CHECK_EQ (nameFromRoot ({ 62, 67, 72 }, 0, 0, 0), std::string ("Csus2/D"));
     CHECK_EQ (nameFromRoot ({ 60, 67 }, 0, 0, 0), std::string ("C5"));
+}
+
+TEST ("detect: a tune's passing notes over broken chords and a walking bass don't make chords of their own (0059)")
+{
+    Score s;
+    Part p; p.id = s.newId(); p.instrument = "pno";
+    const auto put = [&] (int pitch, double beat, double beats)
+    {
+        Note n; n.start = static_cast<Tick> (beat * PPQ); n.length = static_cast<Tick> (beats * PPQ); n.pitch = pitch; n.id = s.newId();
+        p.notes.push_back (n);
+    };
+    const int broken[4][3] { { 60, 64, 67 }, { 57, 60, 64 }, { 57, 60, 65 }, { 59, 62, 67 } };
+    const int bass[4][4] { { 36, 38, 40, 43 }, { 45, 47, 48, 45 }, { 41, 43, 45, 41 }, { 43, 45, 47, 43 } };
+    const int tune[4][8] { { 76, 77, 79, 77, 76, 74, 72, 74 }, { 76, 74, 72, 71, 72, 74, 76, 77 }, { 77, 76, 74, 72, 74, 76, 77, 79 }, { 79, 77, 76, 74, 71, 72, 74, 71 } };
+    for (int bar = 0; bar < 4; ++bar)
+    {
+        for (int i = 0; i < 8; ++i) { put (broken[bar][i % 4 == 3 ? 1 : i % 4], bar * 4 + i * 0.5, 0.48); put (tune[bar][i], bar * 4 + i * 0.5, 0.45); }
+        for (int i = 0; i < 4; ++i) put (bass[bar][i], bar * 4 + i, 0.9);
+    }
+    s.parts = { p };
+    s.normalise();
+    std::string names;
+    for (const auto& c : detectChords (s, 0, 16 * PPQ)) names += (names.empty() ? "" : " | ") + c.name;
+    CHECK_EQ (names, std::string ("C | Amin | F | G"));
+}
+
+TEST ("detect: a tune by itself is in the key it's at home in (0059)")
+{
+    std::vector<TimedPitch> notes;
+    Tick at = 0;
+    for (const auto& [pitch, beats] : std::vector<std::pair<int, int>> { { 62, 1 }, { 62, 1 }, { 69, 1 }, { 69, 1 }, { 71, 1 }, { 71, 1 }, { 69, 2 } })   // Twinkle, in D
+    {
+        notes.push_back ({ pitch, at, beats * PPQ });
+        at += beats * PPQ;
+    }
+    const auto best = rankKeys (notes, 2, 9).front();
+    CHECK_EQ (best.scale, 0);
+    CHECK_EQ (std::string (scaleview::roots[static_cast<size_t> (best.root)].name), std::string ("D"));
 }
