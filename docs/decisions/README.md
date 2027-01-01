@@ -75,3 +75,4 @@ piano roll changed say so at the top. 0026 on are Miderator's own.
 | [0059](0059-chords-and-keys-by-kalibres-finder.md) | Chords and keys found by Kalibre's finder | Accepted |
 | [0060](0060-files-whole-or-not-at-all.md) | Files keep what the score has, and are written whole or not at all | Accepted |
 | [0061](0061-vary-notes-by-the-bars-not-the-clicks.md) | Vary Notes goes by the bars chosen, not the order they were clicked | Accepted |
+| [0062](0062-blocks-random-has-a-shuffle.md) | Random in Blocks keeps its order until Shuffle | Accepted |

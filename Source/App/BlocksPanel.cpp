@@ -138,7 +138,7 @@ private:
 BlocksPanel::BlocksPanel (Controller& c) : controller (c)
 {
     preview = std::make_unique<Preview> (controller);
-    for (auto* comp : std::initializer_list<juce::Component*> { &key, &settings, preview.get(), &playButton, &insertButton, &target })
+    for (auto* comp : std::initializer_list<juce::Component*> { &key, &settings, preview.get(), &playButton, &shuffleButton, &insertButton, &target })
         addAndMakeVisible (comp);
 
     key.setFont (juce::FontOptions (13.0f));
@@ -160,8 +160,10 @@ BlocksPanel::BlocksPanel (Controller& c) : controller (c)
     settings.onChange = [this] { remake(); resized(); };
 
     playButton.setTooltip ("Play the chosen block again");
+    shuffleButton.setTooltip ("Play the same notes in another order. The order then stays until you shuffle again.");
     insertButton.setTooltip ("Add the chosen block at the cursor and move the cursor past it");
     playButton.onClick = [this] { choose (chosen, true); };
+    shuffleButton.onClick = [this] { shuffle(); };
     insertButton.onClick = [this] { insertChosen(); };
 
     controller.addChangeListener (this);
@@ -200,8 +202,9 @@ void BlocksPanel::remake()
     keyRoot = ctx.root;
     keyScale = ctx.scale;
     controller.lua.useKey (blocksId, ctx.root, ctx.scale);
-    const auto out = controller.lua.generate (blocksId, ctx, 1, 0);
+    const auto out = controller.lua.generate (blocksId, ctx, seed, 0);
     blocks = out.results;
+    shuffleButton.setVisible (onRandom());
 
     const auto& root = scaleview::roots[static_cast<size_t> (std::clamp (ctx.root, 0, static_cast<int> (scaleview::roots.size()) - 1))];
     const auto& scale = scaleview::scales[static_cast<size_t> (std::clamp (ctx.scale, 0, static_cast<int> (scaleview::scales.size()) - 1))];
@@ -232,6 +235,39 @@ void BlocksPanel::remake()
     }
     else key.setColour (juce::Label::textColourId, theme::textDim);
     choose (std::clamp (chosen, 0, std::max (0, static_cast<int> (blocks.size()) - 1)), false);
+}
+
+bool BlocksPanel::onRandom() const
+{
+    // Only the settings that apply now are listed, so a chord has neither.
+    for (const auto& s : controller.lua.settings (blocksId, context()))
+        if (s.id == "pattern" || s.id == "runDir")
+            return s.index >= 0 && s.index < static_cast<int> (s.names.size()) && s.names[static_cast<size_t> (s.index)] == "Random";
+    return false;
+}
+
+void BlocksPanel::shuffle()
+{
+    if (chosen < 0 || chosen >= static_cast<int> (blocks.size())) return;
+    const auto order = [this] (const std::vector<GeneratedResult>& from)
+    {
+        std::vector<int> pitches;
+        if (chosen < static_cast<int> (from.size()))
+            for (const auto& part : from[static_cast<size_t> (chosen)].parts)
+                for (const auto& n : part.notes) pitches.push_back (n.pitch);
+        return pitches;
+    };
+    // Three notes have only six orders, so another seed often deals the one
+    // already there: go on until the chosen block changes. One that never can
+    // is given up on.
+    const auto was = order (blocks);
+    for (int tries = 0; tries < 50; ++tries)
+    {
+        seed = juce::Random::getSystemRandom().nextInt (1000000) + 1;
+        if (order (controller.lua.generate (blocksId, context(), seed, 0).results) != was) break;
+    }
+    remake();
+    choose (chosen, true);
 }
 
 void BlocksPanel::choose (int index, bool play)
@@ -295,9 +331,15 @@ void BlocksPanel::resized()
     target.setBounds (r.removeFromTop (20));
     r.removeFromTop (4);
     auto buttons = r.removeFromTop (30);
-    const int half = (buttons.getWidth() - 4) / 2;
-    playButton.setBounds (buttons.removeFromLeft (half));
+    const int across = shuffleButton.isVisible() ? 3 : 2;
+    const int each = (buttons.getWidth() - 4 * (across - 1)) / across;
+    playButton.setBounds (buttons.removeFromLeft (each));
     buttons.removeFromLeft (4);
+    if (shuffleButton.isVisible())
+    {
+        shuffleButton.setBounds (buttons.removeFromLeft (each));
+        buttons.removeFromLeft (4);
+    }
     insertButton.setBounds (buttons);
     r.removeFromTop (8);
     preview->setBounds (r.withHeight (std::min (r.getHeight(), 130)));

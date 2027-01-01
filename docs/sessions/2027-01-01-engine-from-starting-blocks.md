@@ -12,6 +12,6 @@ Stage 5 of Starting Blocks' shared-code plan, in both apps.
   engine that always did would have frozen Random here with every other check
   passing. The new check was seen to fail on an engine changed to do that.
 
-Noticed, and left alone: the Blocks toolbox always asks for seed 1
-(`BlocksPanel.cpp`), so Random there is one fixed order for each block, with no
-way to ask for another. It was so before this. Starting Blocks has Shuffle for it.
+Noticed on the way: the Blocks toolbox always asked for seed 1, so Random there
+was one fixed order for each block. The user asked for a Shuffle button, added
+the same day in both apps (0062), with a test that presses it.

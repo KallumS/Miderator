@@ -14,6 +14,7 @@
 #include "Panels.h"
 #include "Theme.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace nt;
@@ -177,4 +178,79 @@ TEST ("window: the tracks and the roll are described in words for VoiceOver")
     CHECK (d.contains ("4 parts"));
     CHECK (d.contains ("Violin II"));
     CHECK (d.contains ("bar 1"));
+}
+
+TEST ("window: Blocks' Random keeps its order until Shuffle, which is there only for Random")
+{
+    Controller c (windowAudio());
+    c.newScore ("Piano");
+    c.setCaret (c.score.parts[0].id, 0);
+    c.lua.reset ("starting-blocks");
+    BlocksPanel blocks (c);
+    blocks.setSize (380, 800);
+
+    auto button = [&blocks] (const juce::String& text) -> juce::Button*
+    {
+        std::vector<juce::Component*> controls;
+        controlsIn (blocks, controls);
+        for (auto* each : controls)
+            if (auto* b = dynamic_cast<juce::Button*> (each); b != nullptr && b->getButtonText() == text) return b;
+        return nullptr;
+    };
+    auto press = [&button] (const juce::String& text) { if (auto* b = button (text)) b->onClick(); else CHECK (false); };
+    auto setDirection = [&c] (const std::string& id, const std::string& name)
+    {
+        const auto ctx = c.generatorContext (false);
+        for (const auto& s : c.lua.settings ("starting-blocks", ctx))
+            if (s.id == id)
+                for (size_t i = 0; i < s.names.size(); ++i)
+                    if (s.names[i] == name) { c.lua.set ("starting-blocks", id, static_cast<int> (i), ctx); return; }
+        CHECK (false);
+    };
+    // What Insert puts in the score, which is what the panel holds.
+    auto inserted = [&c, &press]
+    {
+        const Tick from = c.caret;
+        press ("Insert");
+        std::vector<std::pair<Tick, int>> notes;
+        for (const auto& n : c.score.parts[0].notes) if (n.start >= from) notes.push_back ({ n.start, n.pitch });
+        std::sort (notes.begin(), notes.end());
+        std::vector<int> pitches;
+        for (const auto& n : notes) pitches.push_back (n.second);
+        return pitches;
+    };
+    auto* shuffle = button ("Shuffle");
+    CHECK (shuffle != nullptr);
+    if (shuffle == nullptr) return;
+    CHECK (! shuffle->isVisible());                       // a chord has no order
+
+    for (const auto& [kind, id] : std::vector<std::pair<const char*, const char*>> { { "Arpeggio", "pattern" }, { "Run", "runDir" } })
+    {
+        press (kind);
+        CHECK (! shuffle->isVisible());                   // Up has only one
+        setDirection (id, "Random");
+        press (kind);
+        CHECK (shuffle->isVisible());
+        for (const char* other : { "Play", "Insert" })
+            CHECK (! shuffle->getBounds().intersects (button (other)->getBounds()));
+
+        auto before = inserted();
+        CHECK (! before.empty());
+        for (int i = 0; i < 8; ++i)
+        {
+            press ("Shuffle");
+            const auto after = inserted();
+            CHECK (after != before);                      // another order every time
+            auto a = after, b = before;
+            std::sort (a.begin(), a.end());
+            std::sort (b.begin(), b.end());
+            CHECK (a == b);                               // of the same notes
+            press (kind);                                 // the blocks made again
+            CHECK (inserted() == after);                  // keep the order
+            before = after;
+        }
+    }
+    press ("Chord");
+    CHECK (! shuffle->isVisible());
+    c.lua.reset ("starting-blocks");
 }
