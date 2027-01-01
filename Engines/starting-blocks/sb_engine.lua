@@ -249,6 +249,10 @@ M.CATEGORIES = { "Chord", "Arpeggio", "Run", "Melody" }
 -- function of it, so a test can build one, ask for the notes, and check them.
 ------------------------------------------------------------------------------
 
+-- One more, `seed`, is left out on purpose: the order Random deals. With one,
+-- the order stays put until M.shuffle changes it, which is what a window
+-- wants. Without one Random draws on math.random, as it always did: Noterator
+-- and Miderator seed that themselves, to deal a new set of results.
 function M.newState()
   return {
     root = 1, scale = 1, degree = 0,       -- degree is 0-based: 0 is the tonic
@@ -448,6 +452,7 @@ function M.clampState(st)
   st.melDir   = pin(st.melDir, 1, 2, 1)
   st.shape    = pin(st.shape, 1, #M.SHAPES, 1)
   st.chop        = pin(st.chop, 1, #M.RATES, #M.RATES)
+  if st.seed ~= nil then st.seed = pin(st.seed, 1, M.MAX_SEED, 1) end
 
   -- Ranges the sliders declare. A value outside one of these is what ReaImGui
   -- refuses, so they have to agree with the UI.
@@ -499,7 +504,8 @@ end
 
 local function addNote(c, start, len, pitch, vel)
   if #c.notes >= M.MAX_NOTES then c.truncated = true; return end
-  if pitch < 0 or pitch > 127 then return end
+  -- MIDI has no number for it. Counted, so the window can say so.
+  if pitch < 0 or pitch > 127 then c.outside = c.outside + 1; return end
   c.notes[#c.notes + 1] = {
     start = start,
     len   = math.max(len, 0.015),
@@ -508,8 +514,15 @@ local function addNote(c, start, len, pitch, vel)
   }
 end
 
+-- The random numbers Random is dealt from: a Lehmer generator, which gives the
+-- same numbers for the same seed in any Lua, and leaves math.random alone. The
+-- products stay under 2^53, so a Lua without integers gets them right too.
+M.MAX_SEED = 2147483646
+local function nextRandom(x) return x * 16807 % 2147483647 end
+
 -- Lays a list of pitches out in playing order for one of the seven directions.
-local function applyDirection(pool, dir)
+-- `seed` picks the order Random gives, and nothing else reads it (newState).
+local function applyDirection(pool, dir, seed)
   local out, m = {}, #pool
   if m == 0 then return out end
   local name = M.DIRECTIONS[dir]
@@ -532,8 +545,10 @@ local function applyDirection(pool, dir)
     -- A shuffle rather than free picks, so every pitch gets its turn before
     -- any of them repeats.
     for i = 1, m do out[i] = pool[i] end
+    local x = seed and nextRandom(seed)
     for i = m, 2, -1 do
-      local j = math.random(i)
+      local j
+      if x then x = nextRandom(x); j = x % i + 1 else j = math.random(i) end
       out[i], out[j] = out[j], out[i]
     end
 
@@ -635,7 +650,7 @@ GEN.Arpeggio = function(st, c)
   for o = 0, st.octaves - 1 do
     for _, p in ipairs(tones) do pool[#pool + 1] = p + o * 12 end
   end
-  layOut(st, c, applyDirection(pool, st.pattern))
+  layOut(st, c, applyDirection(pool, st.pattern, st.seed))
 end
 
 GEN.Run = function(st, c)
@@ -645,7 +660,7 @@ GEN.Run = function(st, c)
   for i = 0, M.scaleLen(st) * st.octaves do
     pool[#pool + 1] = M.scalePitch(st, st.degree + i) + st.oct * 12
   end
-  layOut(st, c, applyDirection(pool, st.runDir))
+  layOut(st, c, applyDirection(pool, st.runDir, st.seed))
 end
 
 function M.isSustain(st) return M.INTERVALS[st.interval].hold == true end
@@ -752,17 +767,36 @@ function M.blockName(st)
 end
 
 -- The whole point of the file. Returns the notes in quarter notes from the
--- start of the block, how long the block is, and what it is called.
+-- start of the block, how long the block is, and what it is called; whether it
+-- had too many notes, and how many fell outside MIDI's 0 to 127.
 function M.generate(st)
   -- The length a bar-based block fills. A self-sizing one replaces it.
-  local c = { notes = {}, len = st.barBeats * st.bars, truncated = false }
+  local c = { notes = {}, len = st.barBeats * st.bars, truncated = false, outside = 0 }
   ;(GEN[st.cat] or GEN.Chord)(st, c)
   return {
     notes     = c.notes,
     beats     = math.max(c.len, 0.0625),
     name      = M.blockName(st),
     truncated = c.truncated,
+    outside   = c.outside,
   }
+end
+
+-- Another order for Random. Three notes have only six orders, so a new seed
+-- often deals the one already on screen: keep going until the block changes. A
+-- block of one pitch never will, so it stops trying.
+function M.shuffle(st)
+  local function order()
+    local out = {}
+    for i, n in ipairs(M.generate(st).notes) do out[i] = n.pitch end
+    return table.concat(out, " ")
+  end
+  st.seed = st.seed or 1
+  local was = order()
+  for _ = 1, 50 do
+    st.seed = st.seed * 48271 % 2147483647
+    if order() ~= was then return end
+  end
 end
 
 return M

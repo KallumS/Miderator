@@ -16,4 +16,4 @@ copy Good-Idea good-idea gi_theory.lua gi_idea.lua
 copy Midi-Catalogue midi-catalogue mc_theory.lua mc_orchestra.lua mc_catalogue.lua
 copy Midi-Suggester midi-suggester ms_theory.lua ms_read.lua ms_harmony.lua ms_melody.lua
 copy Midi-Variator midi-variator mv_theory.lua mv_vary.lua
-copy Starting-Blocks-Notation starting-blocks sb_engine.lua
+copy Starting-Blocks starting-blocks sb_engine.lua

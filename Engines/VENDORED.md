@@ -10,7 +10,7 @@ then run `tools/sync_engines.sh` and update this table.
 | `midi-catalogue/` | KallumS/Midi-Catalogue | 950ec3f | mc_theory.lua, mc_orchestra.lua, mc_catalogue.lua |
 | `midi-suggester/` | KallumS/Midi-Suggester | bdc3842 | ms_theory.lua, ms_read.lua, ms_harmony.lua, ms_melody.lua |
 | `midi-variator/` | KallumS/Midi-Variator | d57d7de | mv_theory.lua, mv_vary.lua |
-| `starting-blocks/` | KallumS/Starting-Blocks-Notation | 967a48f | sb_engine.lua |
+| `starting-blocks/` | KallumS/Starting-Blocks | 10662fb | sb_engine.lua |
 
 Also vendored: `Source/Core/ScaleModel.h` from KallumS/ScaleView at `084120c`
 (unchanged) - the plugin's port of ScaleView Pro's engine at
@@ -54,3 +54,11 @@ length. An idea number gives the same music otherwise.
 others is read as chords, not a melody. `ms_harmony.lua` is `bdc3842`, on the
 same branch: splitting a chord never repeats the one beside it. Nothing here
 splits chords yet. The other two files are the same at both commits.
+
+**1 January 2027:** `sb_engine.lua` comes from Starting Blocks, where it is
+edited, and no longer from Starting Blocks Notation, whose file is itself a
+checked copy (its 0022; stage 5 of Starting Blocks' `docs/shared-code-plan.md`).
+This one is `10662fb`, version 2.10: an order for Random that can be kept, and a
+count of the notes outside MIDI's range. Neither is used here, and Blocks makes
+the same notes as before. `tools/try_generators.lua` now checks that two seeds
+still give Random two orders.

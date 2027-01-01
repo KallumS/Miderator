@@ -68,6 +68,43 @@ for _, path in ipairs(engine("adapters/index.lua")) do
     end
   end
 end
+-- Random deals a new order for a new seed, and the same one for the same seed.
+-- An engine that settled on an order of its own would pass everything above.
+if not only or only == "starting-blocks" then
+  local A = engine("adapters/starting_blocks.lua")
+  local function choose(st, id, name)
+    for _, s in ipairs(A.settings(st, ctx)) do
+      if s.id == id then
+        for i, n in ipairs(s.names) do
+          if n == name then A.set(st, id, i, ctx) return end
+        end
+      end
+    end
+    error("no " .. name .. " in " .. id)
+  end
+  for _, kind in ipairs({ { "Arpeggio", "pattern" }, { "Run", "runDir" } }) do
+    local function order(seed)
+      local st = A.newState()
+      A.useKey(st, 1, 1)
+      choose(st, "cat", kind[1])
+      choose(st, kind[2], "Random")
+      local out = {}
+      for _, r in ipairs(A.generate(st, ctx, seed, 0).results) do
+        for _, n in ipairs(r.parts[1].notes) do out[#out + 1] = n.pitch end
+      end
+      return table.concat(out, " ")
+    end
+    if order(1) == order(2) then
+      failures = failures + 1
+      print("FAIL: " .. kind[1] .. " on Random is the same for two seeds")
+    end
+    if order(1) ~= order(1) then
+      failures = failures + 1
+      print("FAIL: " .. kind[1] .. " on Random is not the same twice for one seed")
+    end
+  end
+end
+
 if failures > 0 then
   print(failures .. " failure(s)")
   os.exit(1)
