@@ -44,6 +44,7 @@ update the commit below.
 | `b8c5335` | 2026-12-24: `ChordFinder.*` (new, listed in the sync script and `CMakeLists.txt`) and `Detect.*`, Kalibre's chord and key finder, with its tests; Midi Suggester and Midi Variator with it (0059). On Noterator's branch `claude/engines-up-to-date` |
 | `7070f2d` | 2026-12-29: Good Idea `26330bf` vendored (its 0033) - no note into the same pitch again, short bars their own length - and its test in `TestGenerators.cpp`. On Noterator's branch `claude/good-idea-fixes` |
 | `3f29f10` | 2027-01-01: `sb_engine.lua` from Starting Blocks `10662fb`, where it is edited, by `sync_engines.sh`; `try_generators.lua` checks that Random varies with the seed. On Noterator's branch `claude/engine-from-starting-blocks` |
+| `600df1d` | 2027-01-01: Shuffle for Random in Blocks (0062), `BlocksPanel.h`; `BlocksPanel.cpp` and the test changed the same way by hand. On Noterator's branch `claude/blocks-shuffle` |
 
 ## Shared
 

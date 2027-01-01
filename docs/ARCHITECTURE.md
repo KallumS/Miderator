@@ -92,6 +92,7 @@ decisions; 0026 on are Miderator's.
 | [0045](decisions/0045-built-on-the-users-own-mac.md) | `build-mac.command` builds the app on the user's Mac and puts it in Applications; CI still builds and tests every push. |
 | [0046](decisions/0046-blocks-chords-keep-their-root.md) | A Blocks chord carries its root into the score; the Chords lane names it from there while its notes are unchanged. |
 | [0047](decisions/0047-blocks-offers-a-chords-real-inversions.md) | Blocks offers each chord its own inversions: two for a triad, three for a seventh, up to six for a thirteenth. |
+| [0062](decisions/0062-blocks-random-has-a-shuffle.md) | Random in Blocks keeps its order until Shuffle is pressed; the button is there only for Random. |
 | [0048](decisions/0048-apples-human-interface-guidelines.md) | The window follows Apple's guidelines: text 7:1, Increase Contrast and Reduce Motion, Tab through every control with a ring, a name for VoiceOver on each, nothing important along the bottom edge, Interface Size to 200%, the Mac's own alerts and title bar. Both apps. See `docs/apple-hig-review.md`. |
 | [0049](decisions/0049-escape-lets-go-of-everything.md) | Escape lets go of everything - selection, chosen bars and the caret's part - so the next idea goes to every part, a single line to the top one. |
 | [0050](decisions/0050-undo-brings-back-generated-ideas.md) | A Generate is a step in Undo: Cmd+Z brings back the list of ideas from before it. |
